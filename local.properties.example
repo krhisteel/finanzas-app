@@ -1,0 +1,5 @@
+# Copia estas dos líneas en local.properties (ese archivo no se sube a Git)
+# y complétalas con los datos de tu proyecto: Supabase > Project Settings > API Keys.
+# Usa SOLO la llave publicable (sb_publishable_...), nunca la secreta (service_role / sb_secret_...).
+SUPABASE_URL=https://TU-PROYECTO.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxxxxxxx
