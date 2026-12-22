@@ -1,6 +1,26 @@
 package cl.finanzas.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.vector.ImageVector
+import cl.finanzas.app.domain.pesos
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +40,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.finanzas.app.domain.Categoria
+import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.conPuntos
 import cl.finanzas.app.domain.corta
 import java.time.Instant
@@ -63,6 +80,7 @@ fun Tarjeta(alTocar: (() -> Unit)? = null, contenido: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
         Column(
             Modifier
@@ -81,6 +99,7 @@ fun FilaMonto(
     monto: String,
     detalle: String? = null,
     colorMonto: Color = MaterialTheme.colorScheme.onSurface,
+    icono: ImageVector? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -88,6 +107,7 @@ fun FilaMonto(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (icono != null) Icono(icono)
         Column(Modifier.weight(1f)) {
             Text(titulo, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detalle != null) {
@@ -105,6 +125,25 @@ fun FilaMonto(
 }
 
 @Composable
+fun Icono(imagen: ImageVector) {
+    Box(
+        Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imagen, contentDescription = null, Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}
+
+val LocalOcultarMontos = staticCompositionLocalOf { false }
+
+/** Un monto para mostrar en pantalla, tapado si la persona eligió ocultarlos. */
+@Composable
+fun dinero(monto: Long): String = if (LocalOcultarMontos.current) "$ ••••" else pesos(monto)
+
+@Composable
 fun Barra(fraccion: Float, color: Color = MaterialTheme.colorScheme.primary) {
     LinearProgressIndicator(
         progress = { fraccion.coerceIn(0f, 1f) },
@@ -117,12 +156,13 @@ fun Barra(fraccion: Float, color: Color = MaterialTheme.colorScheme.primary) {
 }
 
 @Composable
-fun Vacio(titulo: String, ayuda: String) {
+fun Vacio(icono: ImageVector, titulo: String, ayuda: String) {
     Column(
         Modifier.fillMaxWidth().padding(PaddingValues(horizontal = 24.dp, vertical = 48.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Icono(icono)
         Text(titulo, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Text(
             ayuda,
@@ -133,7 +173,7 @@ fun Vacio(titulo: String, ayuda: String) {
     }
 }
 
-/** Formulario en un diálogo: queda abierto si la operación falla, para no perder lo escrito. */
+/** Formulario a pantalla completa: sigue abierto si la operación falla, para no perder lo escrito. */
 @Composable
 fun Formulario(
     titulo: String,
@@ -144,56 +184,118 @@ fun Formulario(
     textoGuardar: String = "Guardar",
     alBorrar: (() -> Unit)? = null,
     avisoBorrar: String = "Esta acción no se puede deshacer.",
+    accionExtra: @Composable () -> Unit = {},
     contenido: @Composable () -> Unit,
 ) {
     var confirmarBorrado by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (!estado.guardando) alCerrar() },
-        title = { Text(if (confirmarBorrado) "¿Eliminar?" else titulo) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (confirmarBorrado) Text(avisoBorrar) else contenido()
-                estado.errorOperacion?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (alBorrar != null && !confirmarBorrado) {
-                    TextButton(onClick = { confirmarBorrado = true }, enabled = !estado.guardando) {
-                        Text("Eliminar", color = MaterialTheme.colorScheme.error)
-                    }
+    PantallaSecundaria(
+        titulo = titulo,
+        alCerrar = { if (!estado.guardando) alCerrar() },
+        acciones = {
+            accionExtra()
+            if (alBorrar != null) {
+                IconButton(onClick = { confirmarBorrado = true }, enabled = !estado.guardando) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Eliminar")
                 }
             }
         },
-        confirmButton = {
-            if (confirmarBorrado) {
-                Button(onClick = { alBorrar?.invoke() }, enabled = !estado.guardando) { Text("Eliminar") }
-            } else {
-                Button(onClick = alGuardar, enabled = valido && !estado.guardando) {
-                    Text(if (estado.guardando) "Guardando…" else textoGuardar)
-                }
+        pie = {
+            estado.errorOperacion?.let { AvisoError(it) }
+            Button(
+                onClick = alGuardar,
+                enabled = valido && !estado.guardando,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text(if (estado.guardando) "Guardando…" else textoGuardar) }
+        },
+    ) { contenido() }
+
+    if (confirmarBorrado && alBorrar != null) {
+        AlertDialog(
+            onDismissRequest = { confirmarBorrado = false },
+            title = { Text("¿Eliminar?") },
+            text = { Text(avisoBorrar) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmarBorrado = false
+                    alBorrar()
+                }) { Text("Sí, eliminar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmarBorrado = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PantallaSecundaria(
+    titulo: String,
+    alCerrar: () -> Unit,
+    acciones: @Composable () -> Unit = {},
+    avisos: @Composable () -> Unit = {},
+    pie: (@Composable () -> Unit)? = null,
+    contenido: @Composable () -> Unit,
+) {
+    BackHandler(onBack = alCerrar)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = alCerrar) { Icon(Icons.Default.Close, contentDescription = "Cerrar") }
+                },
+                actions = { acciones() },
+            )
+        },
+        snackbarHost = avisos,
+        bottomBar = {
+            if (pie != null) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { pie() }
             }
         },
-        dismissButton = {
-            TextButton(
-                onClick = { if (confirmarBorrado) confirmarBorrado = false else alCerrar() },
-                enabled = !estado.guardando,
-            ) { Text("Cancelar") }
-        },
-    )
+    ) { margenes ->
+        Column(
+            Modifier.fillMaxSize().padding(margenes).consumeWindowInsets(margenes)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) { contenido() }
+    }
+}
+
+@Composable
+fun AvisoError(texto: String) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.small).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val color = MaterialTheme.colorScheme.onErrorContainer
+        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = color)
+        Text(texto, color = color, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 private const val MAX_DIGITOS = 11
 
 /** Guarda solo dígitos y los muestra con puntos de miles. */
 @Composable
-fun CampoMonto(valor: String, alCambiar: (String) -> Unit, etiqueta: String = "Monto") {
+fun CampoMonto(
+    valor: String, alCambiar: (String) -> Unit, etiqueta: String = "Monto", permitirCero: Boolean = false,
+) {
     OutlinedTextField(
         value = valor,
         onValueChange = { texto ->
-            alCambiar(texto.filter { it in '0'..'9' }.trimStart('0').take(MAX_DIGITOS))
+            val digitos = texto.filter { it in '0'..'9' }
+            val limpio = digitos.trimStart('0').take(MAX_DIGITOS)
+            alCambiar(if (permitirCero && limpio.isEmpty() && digitos.isNotEmpty()) "0" else limpio)
         },
         label = { Text(etiqueta) },
-        prefix = { Text("$") },
+        prefix = { Text("$", style = MaterialTheme.typography.headlineMedium) },
+        textStyle = MaterialTheme.typography.headlineMedium,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         visualTransformation = PuntosDeMiles,
@@ -229,28 +331,39 @@ fun CampoTexto(valor: String, alCambiar: (String) -> Unit, etiqueta: String, max
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CampoCategoria(valor: Categoria, opciones: List<Categoria>, alCambiar: (Categoria) -> Unit) {
-    var abierto by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = abierto, onExpandedChange = { abierto = it }) {
-        OutlinedTextField(
-            value = valor.etiqueta,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text("Categoría") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(abierto) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+fun CampoCategoria(valor: Categoria, opciones: List<Categoria>, alCambiar: (Categoria) -> Unit) =
+    CampoOpciones("Categoría", valor, opciones, { it.etiqueta }, { it.icono }, alCambiar)
+
+/** No muestra nada si todavía no hay cuentas. */
+@Composable
+fun CampoCuenta(etiqueta: String, valorId: String?, opciones: List<Cuenta>, alCambiar: (Cuenta) -> Unit) {
+    if (opciones.isNotEmpty()) {
+        CampoOpciones(
+            etiqueta, opciones.find { it.id == valorId }, opciones, { it.nombre }, { it.tipo.icono }, alCambiar,
         )
-        ExposedDropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
-            opciones.forEach { categoria ->
-                DropdownMenuItem(
-                    text = { Text(categoria.etiqueta) },
-                    onClick = {
-                        alCambiar(categoria)
-                        abierto = false
-                    },
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> CampoOpciones(
+    etiqueta: String,
+    valor: T?,
+    opciones: List<T>,
+    nombre: (T) -> String,
+    icono: (T) -> ImageVector,
+    alCambiar: (T) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(etiqueta, style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            opciones.forEach { opcion ->
+                FilterChip(
+                    selected = opcion == valor,
+                    onClick = { alCambiar(opcion) },
+                    label = { Text(nombre(opcion)) },
+                    leadingIcon = { Icon(icono(opcion), contentDescription = null, Modifier.size(18.dp)) },
                 )
             }
         }

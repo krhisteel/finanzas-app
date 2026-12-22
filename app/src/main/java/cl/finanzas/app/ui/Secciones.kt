@@ -5,10 +5,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -16,7 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import cl.finanzas.app.domain.EstadoPago
 import cl.finanzas.app.domain.EstadoPresupuesto
@@ -26,15 +43,21 @@ import cl.finanzas.app.domain.Tipo
 import cl.finanzas.app.domain.UsoPresupuesto
 import cl.finanzas.app.domain.ahorroMensualNecesario
 import cl.finanzas.app.domain.corta
-import cl.finanzas.app.domain.gastosPorCategoria
-import cl.finanzas.app.domain.pesos
+import cl.finanzas.app.domain.filtrar
+import cl.finanzas.app.domain.mesAnteriorComparable
+import cl.finanzas.app.domain.variacion
+import cl.finanzas.app.domain.abreviado
 import cl.finanzas.app.domain.proximosPagos
 import cl.finanzas.app.domain.resumir
 import cl.finanzas.app.domain.usoPresupuestos
 import java.time.LocalDate
+import java.time.YearMonth
 
-fun LazyListScope.inicio(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
+private const val ULTIMOS = 4
+
+fun LazyListScope.inicio(estado: FinanzasEstado, abrir: (Dialogo) -> Unit, irA: (Seccion) -> Unit) {
     item { TarjetaSaldo(estado) }
+    item { ResumenCuentas(estado, abrir) }
 
     val porPagar = proximosPagos(estado.compromisos, estado.pagos)
         .filter { it.estado(estado.hoy) != EstadoPago.FUTURO }
@@ -46,67 +69,128 @@ fun LazyListScope.inicio(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
     val alertas = usoPresupuestos(estado.presupuestos, estado.movimientos)
         .filter { it.estado != EstadoPresupuesto.BIEN }
     if (alertas.isNotEmpty()) {
-        item { Subtitulo("Presupuestos al límite") }
+        item { Subtitulo("Presupuestos al límite", "Ver todos") { irA(Seccion.PLAN) } }
         items(alertas, key = { it.presupuesto.categoria }) { TarjetaPresupuesto(it, abrir) }
     }
 
-    val gastos = gastosPorCategoria(estado.movimientos)
-    if (gastos.isNotEmpty()) {
-        item { Subtitulo("En qué gastaste") }
+    if (estado.movimientos.isNotEmpty()) {
+        item { Subtitulo("Últimos movimientos", "Ver todos") { irA(Seccion.MOVIMIENTOS) } }
         item {
             Tarjeta {
-                val total = gastos.sumOf { it.second }
-                gastos.forEach { (categoria, monto) ->
-                    FilaMonto(categoria.etiqueta, pesos(monto), "${monto * 100 / total}% del total")
+                estado.movimientos.take(ULTIMOS).forEach { movimiento ->
+                    FilaMovimiento(movimiento, estado.nombresCuentas[movimiento.cuentaId]) { abrir(Dialogo.EditarMovimiento(movimiento)) }
                 }
             }
         }
-    } else if (estado.movimientos.isEmpty() && !estado.cargando && estado.errorCarga == null) {
-        item { Vacio("Aún no hay movimientos este mes", "Agrega tu primer ingreso o gasto con el botón de abajo.") }
+    } else if (!estado.cargando && estado.errorCarga == null) {
+        item {
+            Vacio(
+                Icons.AutoMirrored.Outlined.ReceiptLong, "Aún no hay movimientos este mes",
+                "Agrega tu primer ingreso o gasto con el botón de abajo.",
+            )
+        }
     }
 }
 
 @Composable
 private fun TarjetaSaldo(estado: FinanzasEstado) {
     val resumen = resumir(estado.movimientos)
+    val anterior = resumir(mesAnteriorComparable(estado.historial, estado.mes, estado.hoy))
+    val cambio = variacion(resumen.gastos, anterior.gastos)
+    val colores = LocalColores.current
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colores.destacado, contentColor = colores.sobreDestacado),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Saldo del mes")
-            Text(pesos(resumen.saldo), style = MaterialTheme.typography.displaySmall)
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Ingresos", style = MaterialTheme.typography.bodyMedium)
-                    Text(pesos(resumen.ingresos), style = MaterialTheme.typography.titleMedium)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("Gastos", style = MaterialTheme.typography.bodyMedium)
-                    Text(pesos(resumen.gastos), style = MaterialTheme.typography.titleMedium)
-                }
+            Text("Saldo del mes", color = colores.sobreDestacadoSuave)
+            Text(dinero(resumen.saldo), style = MaterialTheme.typography.displaySmall)
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                Cifra(Icons.Outlined.ArrowDownward, "Ingresos", dinero(resumen.ingresos), Modifier.weight(1f))
+                Cifra(Icons.Outlined.ArrowUpward, "Gastos", dinero(resumen.gastos), Modifier.weight(1f))
+            }
+            if (cambio != null) {
+                val mes = estado.mes.minusMonths(1).abreviado()
+                val periodo = if (estado.mes == YearMonth.from(estado.hoy)) "a esta altura de $mes" else "en $mes"
+                Text(
+                    when {
+                        cambio > 0 -> "Gastaste $cambio% más que $periodo"
+                        cambio < 0 -> "Gastaste ${-cambio}% menos que $periodo"
+                        else -> "Gastaste lo mismo que $periodo"
+                    },
+                    Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colores.sobreDestacadoSuave,
+                )
             }
         }
     }
 }
 
-fun LazyListScope.movimientos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
-    if (estado.movimientos.isEmpty()) {
-        if (!estado.cargando && estado.errorCarga == null) {
-            item { Vacio("Sin movimientos este mes", "Aquí verás tus ingresos y gastos, día por día.") }
+@Composable
+private fun Cifra(icono: ImageVector, nombre: String, valor: String, modifier: Modifier) {
+    val colores = LocalColores.current
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icono, contentDescription = null, Modifier.size(16.dp), tint = colores.sobreDestacadoSuave)
+            Text(nombre, style = MaterialTheme.typography.bodyMedium, color = colores.sobreDestacadoSuave)
+        }
+        Text(valor, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun Buscador(texto: String, alCambiar: (String) -> Unit, tipo: Tipo?, alElegir: (Tipo?) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = texto,
+            onValueChange = alCambiar,
+            placeholder = { Text("Buscar en este mes") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = if (texto.isEmpty()) null else {
+                { IconButton(onClick = { alCambiar("") }) { Icon(Icons.Default.Close, contentDescription = "Borrar búsqueda") } }
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(null to "Todos", Tipo.INGRESO to "Ingresos", Tipo.GASTO to "Gastos").forEach { (opcion, nombre) ->
+                FilterChip(selected = tipo == opcion, onClick = { alElegir(opcion) }, label = { Text(nombre) })
+            }
+        }
+    }
+}
+
+fun LazyListScope.movimientos(estado: FinanzasEstado, texto: String, tipo: Tipo?, abrir: (Dialogo) -> Unit) {
+    val visibles = filtrar(estado.movimientos, texto, tipo, estado.nombresCuentas)
+    if (visibles.isEmpty()) {
+        if (estado.movimientos.isNotEmpty()) {
+            item { Vacio(Icons.Outlined.Search, "Sin resultados", "Prueba con otra palabra o quita el filtro.") }
+        } else if (!estado.cargando && estado.errorCarga == null) {
+            item {
+                Vacio(
+                    Icons.AutoMirrored.Outlined.ReceiptLong, "Sin movimientos este mes",
+                    "Aquí verás tus ingresos y gastos, día por día.",
+                )
+            }
         }
         return
     }
-    estado.movimientos.groupBy { it.fecha }.forEach { (fecha, delDia) ->
+    visibles.groupBy { it.fecha }.forEach { (fecha, delDia) ->
         item(key = fecha.toString()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Subtitulo(if (fecha == estado.hoy) "Hoy" else fecha.corta())
+                Subtitulo(
+                    when (fecha) {
+                        estado.hoy -> "Hoy"
+                        estado.hoy.minusDays(1) -> "Ayer"
+                        else -> fecha.corta()
+                    }
+                )
                 Tarjeta {
                     delDia.forEach { movimiento ->
-                        FilaMovimiento(movimiento) { abrir(Dialogo.EditarMovimiento(movimiento)) }
+                        FilaMovimiento(movimiento, estado.nombresCuentas[movimiento.cuentaId]) { abrir(Dialogo.EditarMovimiento(movimiento)) }
                     }
                 }
             }
@@ -115,13 +199,15 @@ fun LazyListScope.movimientos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) 
 }
 
 @Composable
-private fun FilaMovimiento(movimiento: Movimiento, alTocar: () -> Unit) {
+private fun FilaMovimiento(movimiento: Movimiento, cuenta: String?, alTocar: () -> Unit) {
     val ingreso = movimiento.tipo == Tipo.INGRESO
     val conTexto = movimiento.descripcion.isNotBlank()
     FilaMonto(
         titulo = if (conTexto) movimiento.descripcion else movimiento.categoria.etiqueta,
-        detalle = if (conTexto) movimiento.categoria.etiqueta else null,
-        monto = if (ingreso) "+${pesos(movimiento.monto)}" else pesos(-movimiento.monto),
+        detalle = listOfNotNull(movimiento.categoria.etiqueta.takeIf { conTexto }, cuenta)
+            .joinToString(" · ").ifEmpty { null },
+        monto = if (ingreso) "+${dinero(movimiento.monto)}" else dinero(-movimiento.monto),
+        icono = movimiento.categoria.icono,
         colorMonto = if (ingreso) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.clickable(onClick = alTocar).padding(vertical = 8.dp),
     )
@@ -130,7 +216,7 @@ private fun FilaMovimiento(movimiento: Movimiento, alTocar: () -> Unit) {
 fun LazyListScope.presupuestos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
     if (estado.presupuestos.isEmpty() && !estado.cargando && estado.errorCarga == null) {
         item {
-            Vacio("Sin presupuestos", "Define cuánto quieres gastar al mes en una categoría y te avisamos al llegar al ${UsoPresupuesto.PORCENTAJE_AVISO}%.")
+            Vacio(Icons.Outlined.TrackChanges, "Sin presupuestos", "Define cuánto quieres gastar al mes en una categoría y te avisamos al llegar al ${UsoPresupuesto.PORCENTAJE_AVISO}%.")
         }
     }
     items(usoPresupuestos(estado.presupuestos, estado.movimientos), key = { it.presupuesto.categoria }) {
@@ -148,12 +234,13 @@ private fun TarjetaPresupuesto(uso: UsoPresupuesto, abrir: (Dialogo) -> Unit) {
     Tarjeta(alTocar = { abrir(Dialogo.EditarPresupuesto(uso.presupuesto)) }) {
         FilaMonto(
             uso.presupuesto.categoria.etiqueta,
-            pesos(uso.gastado),
-            "Límite ${pesos(uso.presupuesto.limite)}",
+            dinero(uso.gastado),
+            "Límite ${dinero(uso.presupuesto.limite)}",
+            icono = uso.presupuesto.categoria.icono,
         )
         Barra(uso.fraccion, color)
         Text(
-            if (uso.disponible >= 0) "Quedan ${pesos(uso.disponible)}" else "Superado por ${pesos(-uso.disponible)}",
+            if (uso.disponible >= 0) "Quedan ${dinero(uso.disponible)}" else "Superado por ${dinero(-uso.disponible)}",
             style = MaterialTheme.typography.bodyMedium,
             color = color,
         )
@@ -162,21 +249,22 @@ private fun TarjetaPresupuesto(uso: UsoPresupuesto, abrir: (Dialogo) -> Unit) {
 
 fun LazyListScope.metas(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
     if (estado.metas.isEmpty() && !estado.cargando && estado.errorCarga == null) {
-        item { Vacio("Sin metas de ahorro", "Crea una meta, como un viaje o un fondo de emergencia, y anota tus abonos.") }
+        item { Vacio(Icons.Outlined.Savings, "Sin metas de ahorro", "Crea una meta, como un viaje o un fondo de emergencia, y anota tus abonos.") }
     }
     items(estado.metas, key = { it.id }) { meta ->
         Tarjeta(alTocar = { abrir(Dialogo.EditarMeta(meta)) }) {
             FilaMonto(
                 meta.nombre,
-                pesos(meta.ahorrado),
-                "de ${pesos(meta.objetivo)}" + (meta.fechaLimite?.let { " · ${it.corta()}" } ?: ""),
+                dinero(meta.ahorrado),
+                "de ${dinero(meta.objetivo)}" + (meta.fechaLimite?.let { " · ${it.corta()}" } ?: ""),
+                icono = Icons.Outlined.Savings,
             )
             Barra(meta.ahorrado.toFloat() / meta.objetivo)
             val mensual = ahorroMensualNecesario(meta, estado.hoy)
             val texto = when {
                 meta.ahorrado >= meta.objetivo -> "¡Meta cumplida!"
-                mensual != null -> "Ahorra ${pesos(mensual)} al mes para llegar a tiempo"
-                else -> "Faltan ${pesos(meta.objetivo - meta.ahorrado)}"
+                mensual != null -> "Ahorra ${dinero(mensual)} al mes para llegar a tiempo"
+                else -> "Faltan ${dinero(meta.objetivo - meta.ahorrado)}"
             }
             Text(texto, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,7 +279,7 @@ fun LazyListScope.metas(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
 
 fun LazyListScope.pagos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
     if (estado.compromisos.isEmpty() && !estado.cargando && estado.errorCarga == null) {
-        item { Vacio("Sin pagos programados", "Agrega tu arriendo, suscripciones o compras en cuotas y te recordamos antes de que venzan.") }
+        item { Vacio(Icons.Outlined.EventRepeat, "Sin pagos programados", "Agrega tu arriendo, suscripciones o compras en cuotas y te recordamos antes de que venzan.") }
     }
     val pendientes = proximosPagos(estado.compromisos, estado.pagos)
     items(pendientes, key = { it.compromiso.id }) { TarjetaPago(it, estado.hoy, abrir) }
@@ -202,7 +290,7 @@ fun LazyListScope.pagos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
         item { Subtitulo("Terminados de pagar") }
         items(terminados, key = { it.id }) {
             Tarjeta(alTocar = { abrir(Dialogo.EditarCompromiso(it)) }) {
-                FilaMonto(it.nombre, pesos(it.monto), "${it.cuotas} de ${it.cuotas} cuotas")
+                FilaMonto(it.nombre, dinero(it.monto), "${it.cuotas} de ${it.cuotas} cuotas")
             }
         }
     }
@@ -220,8 +308,9 @@ private fun TarjetaPago(pago: ProximoPago, hoy: LocalDate, abrir: (Dialogo) -> U
     Tarjeta(alTocar = { abrir(Dialogo.EditarCompromiso(compromiso)) }) {
         FilaMonto(
             compromiso.nombre,
-            pesos(compromiso.monto),
+            dinero(compromiso.monto),
             if (compromiso.cuotas == null) "Pago fijo" else "Cuota ${pago.numeroCuota} de ${compromiso.cuotas}",
+            icono = compromiso.categoria.icono,
         )
         Text(texto, style = MaterialTheme.typography.bodyMedium, color = color)
         val alPagar = { abrir(Dialogo.Pagar(pago)) }
@@ -234,6 +323,12 @@ private fun TarjetaPago(pago: ProximoPago, hoy: LocalDate, abrir: (Dialogo) -> U
 }
 
 @Composable
-private fun Subtitulo(texto: String) {
-    Text(texto, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+fun Subtitulo(texto: String, accion: String? = null, alTocar: () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(texto, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (accion != null) TextButton(onClick = alTocar) { Text(accion) }
+    }
 }

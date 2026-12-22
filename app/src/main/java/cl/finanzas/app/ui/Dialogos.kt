@@ -1,10 +1,16 @@
 package cl.finanzas.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -15,66 +21,109 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import cl.finanzas.app.domain.Categoria
 import cl.finanzas.app.domain.Compromiso
+import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.Meta
 import cl.finanzas.app.domain.Movimiento
 import cl.finanzas.app.domain.Presupuesto
 import cl.finanzas.app.domain.ProximoPago
 import cl.finanzas.app.domain.Tipo
+import cl.finanzas.app.domain.Transferencia
+import cl.finanzas.app.domain.cuentaSugerida
 import cl.finanzas.app.domain.pesos
+import java.io.Serializable
 import java.time.YearMonth
 import java.util.UUID
 
 /** Con null se crea algo nuevo; con un valor, se edita. */
-sealed interface Dialogo {
+sealed interface Dialogo : Serializable {
+    /** Falso si se muestra como un aviso sobre la pantalla actual. */
+    val pantallaCompleta: Boolean get() = true
+
     data class EditarMovimiento(val actual: Movimiento?) : Dialogo
     data class EditarPresupuesto(val actual: Presupuesto?) : Dialogo
     data class EditarMeta(val actual: Meta?) : Dialogo
     data class Abonar(val meta: Meta, val retiro: Boolean) : Dialogo
     data class EditarCompromiso(val actual: Compromiso?) : Dialogo
-    data class Pagar(val pago: ProximoPago) : Dialogo
+    data object VerCuentas : Dialogo { private fun readResolve(): Any = VerCuentas }
+    data class EditarCuenta(val actual: Cuenta?) : Dialogo
+    data class EditarTransferencia(val actual: Transferencia?) : Dialogo
+    data object AsignarSinCuenta : Dialogo { private fun readResolve(): Any = AsignarSinCuenta }
+    data class Pagar(val pago: ProximoPago) : Dialogo {
+        override val pantallaCompleta get() = false
+    }
+    data object VerPerfil : Dialogo { private fun readResolve(): Any = VerPerfil }
+    data object CambiarClave : Dialogo { private fun readResolve(): Any = CambiarClave }
 }
 
 @Composable
-fun MostrarDialogo(dialogo: Dialogo, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) =
-    when (dialogo) {
-        is Dialogo.EditarMovimiento -> FormMovimiento(dialogo.actual, estado, acciones, alCerrar)
-        is Dialogo.EditarPresupuesto -> FormPresupuesto(dialogo.actual, estado, acciones, alCerrar)
-        is Dialogo.EditarMeta -> FormMeta(dialogo.actual, estado, acciones, alCerrar)
-        is Dialogo.Abonar -> FormAbono(dialogo.meta, dialogo.retiro, estado, acciones, alCerrar)
-        is Dialogo.EditarCompromiso -> FormCompromiso(dialogo.actual, estado, acciones, alCerrar)
-        is Dialogo.Pagar -> Formulario(
-            titulo = "¿Registrar el pago?",
-            estado = estado,
-            valido = true,
-            textoGuardar = "Pagado",
-            alGuardar = { acciones.pagar(dialogo.pago, alCerrar) },
-            alCerrar = alCerrar,
-        ) {
-            val compromiso = dialogo.pago.compromiso
-            Text("Se anotará un gasto de ${pesos(compromiso.monto)} por ${compromiso.nombre} con fecha de hoy.")
-        }
-    }
+fun MostrarPantalla(
+    dialogo: Dialogo,
+    estado: FinanzasEstado,
+    acciones: Acciones,
+    perfil: Perfil,
+    avisos: SnackbarHostState,
+    abrir: (Dialogo) -> Unit,
+    alCerrar: () -> Unit,
+) = when (dialogo) {
+    is Dialogo.EditarMovimiento -> FormMovimiento(dialogo.actual, estado, acciones, alCerrar)
+    is Dialogo.EditarPresupuesto -> FormPresupuesto(dialogo.actual, estado, acciones, alCerrar)
+    is Dialogo.EditarMeta -> FormMeta(dialogo.actual, estado, acciones, alCerrar)
+    is Dialogo.Abonar -> FormAbono(dialogo.meta, dialogo.retiro, estado, acciones, alCerrar)
+    is Dialogo.EditarCompromiso -> FormCompromiso(dialogo.actual, estado, acciones, alCerrar)
+    Dialogo.VerPerfil -> PantallaPerfil(perfil, acciones, avisos, { abrir(Dialogo.CambiarClave) }, alCerrar)
+    Dialogo.CambiarClave -> PantallaCambiarClave(perfil, alCerrar = { abrir(Dialogo.VerPerfil) })
+    Dialogo.VerCuentas -> PantallaCuentas(estado, abrir, alCerrar)
+    is Dialogo.EditarCuenta -> FormCuenta(dialogo.actual, estado, acciones) { abrir(Dialogo.VerCuentas) }
+    is Dialogo.EditarTransferencia -> FormTransferencia(dialogo.actual, estado, acciones) { abrir(Dialogo.VerCuentas) }
+    Dialogo.AsignarSinCuenta -> FormAsignar(estado, acciones) { abrir(Dialogo.VerCuentas) }
+    is Dialogo.Pagar -> Unit
+}
+
+@Composable
+fun ConfirmarPago(pago: ProximoPago, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
+    var cuentaId by rememberSaveable { mutableStateOf(cuentaSugerida(estado.cuentas, estado.historial)?.id) }
+    AlertDialog(
+        onDismissRequest = { if (!estado.guardando) alCerrar() },
+        title = { Text("¿Registrar el pago?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Se anotará un gasto de ${pesos(pago.compromiso.monto)} por ${pago.compromiso.nombre} con fecha de hoy.")
+                CampoCuenta("Pagado con", cuentaId, estado.cuentasActivas) { cuentaId = it.id }
+                estado.errorOperacion?.let { AvisoError(it) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { acciones.pagar(pago, cuentaId, alCerrar) }, enabled = !estado.guardando) { Text("Registrar") }
+        },
+        dismissButton = { TextButton(onClick = alCerrar, enabled = !estado.guardando) { Text("Cancelar") } },
+    )
+}
 
 /** El id se fija al abrir el formulario: si se corta la red y se reintenta, no se crea dos veces. */
 @Composable
-private fun idEstable(actual: String?) = remember { actual ?: UUID.randomUUID().toString() }
+internal fun idEstable(actual: String?) = rememberSaveable { actual ?: UUID.randomUUID().toString() }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
     val id = idEstable(actual?.id)
-    var tipo by remember { mutableStateOf(actual?.tipo ?: Tipo.GASTO) }
-    var monto by remember { mutableStateOf(actual?.monto?.toString().orEmpty()) }
-    var categoria by remember { mutableStateOf(actual?.categoria ?: Categoria.de(Tipo.GASTO).first()) }
-    var descripcion by remember { mutableStateOf(actual?.descripcion.orEmpty()) }
+    var tipo by rememberSaveable { mutableStateOf(actual?.tipo ?: Tipo.GASTO) }
+    var monto by rememberSaveable { mutableStateOf(actual?.monto?.toString().orEmpty()) }
+    var categoria by rememberSaveable { mutableStateOf(actual?.categoria ?: Categoria.de(Tipo.GASTO).first()) }
+    var cuentaId by rememberSaveable {
+        mutableStateOf(if (actual != null) actual.cuentaId else cuentaSugerida(estado.cuentas, estado.historial)?.id)
+    }
+    var descripcion by rememberSaveable { mutableStateOf(actual?.descripcion.orEmpty()) }
     // Al mirar otro mes, lo normal es querer agregar en ese mes.
-    var fecha by remember {
+    var fecha by rememberSaveable {
         mutableStateOf(
             actual?.fecha ?: if (estado.mes == YearMonth.from(estado.hoy)) estado.hoy else estado.mes.atDay(1)
         )
@@ -87,7 +136,7 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
             acciones.guardarMovimiento(
                 Movimiento(
                     id, tipo, monto.toLong(), categoria, descripcion.trim(), fecha,
-                    actual?.compromisoId, actual?.periodo,
+                    actual?.compromisoId, actual?.periodo, cuentaId,
                 ),
                 alCerrar,
             )
@@ -117,6 +166,9 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
         }
         CampoMonto(monto, { monto = it })
         CampoCategoria(categoria, Categoria.de(tipo)) { categoria = it }
+        CampoCuenta(
+            "Cuenta", cuentaId, estado.cuentas.filter { !it.archivada || it.id == actual?.cuentaId },
+        ) { cuentaId = it.id }
         CampoTexto(descripcion, { descripcion = it }, "Descripción (opcional)")
         CampoFecha(fecha, { fecha = it })
     }
@@ -127,8 +179,8 @@ private fun FormPresupuesto(actual: Presupuesto?, estado: FinanzasEstado, accion
     val libres = remember {
         Categoria.de(Tipo.GASTO) - estado.presupuestos.map { it.categoria }.toSet()
     }
-    var categoria by remember { mutableStateOf(actual?.categoria ?: libres.firstOrNull()) }
-    var limite by remember { mutableStateOf(actual?.limite?.toString().orEmpty()) }
+    var categoria by rememberSaveable { mutableStateOf(actual?.categoria ?: libres.firstOrNull()) }
+    var limite by rememberSaveable { mutableStateOf(actual?.limite?.toString().orEmpty()) }
     val elegida = categoria
     Formulario(
         titulo = if (actual == null) "Nuevo presupuesto" else "Presupuesto de ${actual.categoria.etiqueta}",
@@ -153,9 +205,9 @@ private fun FormPresupuesto(actual: Presupuesto?, estado: FinanzasEstado, accion
 @Composable
 private fun FormMeta(actual: Meta?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
     val id = idEstable(actual?.id)
-    var nombre by remember { mutableStateOf(actual?.nombre.orEmpty()) }
-    var objetivo by remember { mutableStateOf(actual?.objetivo?.toString().orEmpty()) }
-    var limite by remember { mutableStateOf(actual?.fechaLimite) }
+    var nombre by rememberSaveable { mutableStateOf(actual?.nombre.orEmpty()) }
+    var objetivo by rememberSaveable { mutableStateOf(actual?.objetivo?.toString().orEmpty()) }
+    var limite by rememberSaveable { mutableStateOf(actual?.fechaLimite) }
     Formulario(
         titulo = if (actual == null) "Nueva meta" else "Editar meta",
         estado = estado,
@@ -180,7 +232,7 @@ private fun FormMeta(actual: Meta?, estado: FinanzasEstado, acciones: Acciones, 
 private fun FormAbono(
     meta: Meta, retiro: Boolean, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit,
 ) {
-    var monto by remember { mutableStateOf("") }
+    var monto by rememberSaveable { mutableStateOf("") }
     val valor = monto.toLongOrNull() ?: 0
     val excede = retiro && valor > meta.ahorrado
     Formulario(
@@ -202,12 +254,12 @@ private fun FormAbono(
 @Composable
 private fun FormCompromiso(actual: Compromiso?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
     val id = idEstable(actual?.id)
-    var nombre by remember { mutableStateOf(actual?.nombre.orEmpty()) }
-    var monto by remember { mutableStateOf(actual?.monto?.toString().orEmpty()) }
-    var categoria by remember { mutableStateOf(actual?.categoria ?: Categoria.VIVIENDA) }
-    var primerPago by remember { mutableStateOf(actual?.primerPago ?: estado.hoy) }
-    var enCuotas by remember { mutableStateOf(actual?.cuotas != null) }
-    var cuotas by remember { mutableStateOf(actual?.cuotas?.toString().orEmpty()) }
+    var nombre by rememberSaveable { mutableStateOf(actual?.nombre.orEmpty()) }
+    var monto by rememberSaveable { mutableStateOf(actual?.monto?.toString().orEmpty()) }
+    var categoria by rememberSaveable { mutableStateOf(actual?.categoria ?: Categoria.VIVIENDA) }
+    var primerPago by rememberSaveable { mutableStateOf(actual?.primerPago ?: estado.hoy) }
+    var enCuotas by rememberSaveable { mutableStateOf(actual?.cuotas != null) }
+    var cuotas by rememberSaveable { mutableStateOf(actual?.cuotas?.toString().orEmpty()) }
     val numeroCuotas = cuotas.toIntOrNull()
     Formulario(
         titulo = if (actual == null) "Nuevo pago mensual" else "Editar pago mensual",
@@ -231,7 +283,7 @@ private fun FormCompromiso(actual: Compromiso?, estado: FinanzasEstado, acciones
         CampoCategoria(categoria, Categoria.de(Tipo.GASTO)) { categoria = it }
         CampoFecha(primerPago, { primerPago = it }, "Primer vencimiento por pagar")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Es una compra en cuotas", Modifier.weight(1f))
+            Text("Es una compra en cuotas", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Switch(checked = enCuotas, onCheckedChange = { enCuotas = it })
         }
         if (enCuotas) {

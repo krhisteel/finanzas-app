@@ -1,5 +1,6 @@
 package cl.finanzas.app.domain
 
+import java.io.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -62,7 +63,7 @@ data class ProximoPago(
     val periodo: YearMonth,
     val vence: LocalDate,
     val numeroCuota: Int,
-) {
+) : Serializable {
     fun estado(hoy: LocalDate) = when {
         vence.isBefore(hoy) -> EstadoPago.VENCIDO
         !vence.isAfter(hoy.plusDays(DIAS_AVISO)) -> EstadoPago.PROXIMO

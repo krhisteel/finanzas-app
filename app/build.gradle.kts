@@ -19,8 +19,8 @@ android {
         applicationId = "cl.finanzas.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
 
         listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY").forEach { nombre ->
             buildConfigField("String", nombre, "\"${propiedadesLocales.getProperty(nombre, "").trim()}\"")

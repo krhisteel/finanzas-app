@@ -14,12 +14,16 @@ fun mensajeDeError(error: Throwable): String = when (error) {
         AuthErrorCode.EmailNotConfirmed -> "Primero confirma tu correo con el enlace que te enviamos."
         AuthErrorCode.UserAlreadyExists, AuthErrorCode.EmailExists -> "Ya existe una cuenta con ese correo."
         AuthErrorCode.WeakPassword -> "La contraseña es muy débil. Usa una más larga."
+        AuthErrorCode.SamePassword -> "La contraseña nueva debe ser distinta de la actual."
+        AuthErrorCode.ReauthenticationNeeded ->
+            "Por seguridad, cierra sesión, vuelve a entrar y repite el cambio."
         AuthErrorCode.OverEmailSendRateLimit, AuthErrorCode.OverRequestRateLimit ->
             "Demasiados intentos. Espera unos minutos."
         else -> "No se pudo completar el acceso. Revisa los datos e inténtalo de nuevo."
     }
     is PostgrestRestException -> when (error.code) {
         "23505" -> "Ese pago ya estaba registrado."
+        "23503" -> "Esta cuenta tiene movimientos o transferencias. Archívala en vez de eliminarla."
         "23514" -> "El monto o los datos no son válidos."
         else -> "El servidor rechazó la operación. Inténtalo de nuevo."
     }

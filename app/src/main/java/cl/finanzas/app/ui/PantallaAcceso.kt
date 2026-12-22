@@ -1,10 +1,12 @@
 package cl.finanzas.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -12,7 +14,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,12 +34,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cl.finanzas.app.R
 
-private const val LARGO_MINIMO_CLAVE = 8
+const val LARGO_MINIMO_CLAVE = 8
 
 @Composable
 fun PantallaAcceso(
@@ -51,10 +61,14 @@ fun PantallaAcceso(
                 Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("Mis Finanzas", style = MaterialTheme.typography.headlineLarge)
+                Image(painterResource(R.drawable.ic_logo), contentDescription = null)
                 Text(
-                    if (creando) "Crea tu cuenta para guardar tus datos en la nube."
-                    else "Entra con tu cuenta.",
+                    if (creando) "Crea tu cuenta" else "Tus finanzas, claras y en orden",
+                    style = MaterialTheme.typography.headlineLarge,
+                )
+                Text(
+                    if (creando) "Tus datos se guardan en la nube y solo tú puedes verlos."
+                    else "Entra para ver tu saldo, presupuestos y pagos.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
@@ -65,24 +79,16 @@ fun PantallaAcceso(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = clave,
-                    onValueChange = { clave = it },
-                    label = { Text("Contraseña") },
-                    supportingText = if (creando) {
-                        { Text("Mínimo $LARGO_MINIMO_CLAVE caracteres") }
-                    } else null,
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
+                CampoClave(
+                    clave, { clave = it }, "Contraseña",
+                    if (creando) "Mínimo $LARGO_MINIMO_CLAVE caracteres" else null,
                 )
-                estado.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                estado.error?.let { AvisoError(it) }
                 estado.aviso?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                 Button(
                     onClick = { if (creando) alCrear(correo, clave) else alEntrar(correo, clave) },
                     enabled = valido && !estado.ocupado,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
                     Text(if (estado.ocupado) "Un momento…" else if (creando) "Crear cuenta" else "Entrar")
                 }
@@ -92,6 +98,32 @@ fun PantallaAcceso(
             }
         }
     }
+}
+
+@Composable
+fun CampoClave(
+    valor: String, alCambiar: (String) -> Unit, etiqueta: String, ayuda: String? = null, error: Boolean = false,
+) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = valor,
+        onValueChange = alCambiar,
+        label = { Text(etiqueta) },
+        supportingText = ayuda?.let { { Text(it) } },
+        isError = error,
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (visible) "Ocultar contraseña" else "Mostrar contraseña",
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

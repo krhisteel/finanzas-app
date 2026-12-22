@@ -6,13 +6,18 @@ import cl.finanzas.app.data.FinanzasRepository
 import cl.finanzas.app.data.mensajeDeError
 import cl.finanzas.app.domain.Categoria
 import cl.finanzas.app.domain.Compromiso
+import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.EstadoPresupuesto
+import cl.finanzas.app.domain.MESES_INFORME
 import cl.finanzas.app.domain.Meta
 import cl.finanzas.app.domain.Movimiento
 import cl.finanzas.app.domain.PagoHecho
 import cl.finanzas.app.domain.Presupuesto
 import cl.finanzas.app.domain.ProximoPago
 import cl.finanzas.app.domain.Tipo
+import cl.finanzas.app.domain.Transferencia
+import cl.finanzas.app.domain.aCsv
+import cl.finanzas.app.domain.del
 import cl.finanzas.app.domain.pesos
 import cl.finanzas.app.domain.usoPresupuestos
 import kotlinx.coroutines.CancellationException
@@ -30,7 +35,13 @@ import java.util.UUID
 data class FinanzasEstado(
     val mes: YearMonth = YearMonth.now(),
     val hoy: LocalDate = LocalDate.now(),
-    val movimientos: List<Movimiento> = emptyList(),
+    /** Movimientos de los últimos [MESES_INFORME] meses, contando [mes]. */
+    val historial: List<Movimiento> = emptyList(),
+    val cuentas: List<Cuenta> = emptyList(),
+    /** De los mismos meses que [historial]. */
+    val transferencias: List<Transferencia> = emptyList(),
+    /** Cuántos movimientos, de cualquier fecha, no tienen cuenta. */
+    val sinCuenta: Long = 0,
     val presupuestos: List<Presupuesto> = emptyList(),
     val metas: List<Meta> = emptyList(),
     val compromisos: List<Compromiso> = emptyList(),
@@ -42,7 +53,11 @@ data class FinanzasEstado(
     val errorOperacion: String? = null,
     /** Aviso breve al pie de la pantalla. */
     val mensaje: String? = null,
-)
+) {
+    val movimientos by lazy { historial.del(mes) }
+    val cuentasActivas by lazy { cuentas.filter { !it.archivada } }
+    val nombresCuentas by lazy { cuentas.associate { it.id to it.nombre } }
+}
 
 /** Lo que las pantallas pueden pedir. [alTerminar] solo se llama si la operación resultó. */
 interface Acciones {
@@ -52,6 +67,11 @@ interface Acciones {
     fun mensajeVisto()
     fun guardarMovimiento(movimiento: Movimiento, alTerminar: () -> Unit)
     fun borrarMovimiento(id: String, alTerminar: () -> Unit)
+    fun guardarCuenta(cuenta: Cuenta, alTerminar: () -> Unit)
+    fun borrarCuenta(id: String, alTerminar: () -> Unit)
+    fun asignarSinCuenta(cuentaId: String, alTerminar: () -> Unit)
+    fun guardarTransferencia(transferencia: Transferencia, alTerminar: () -> Unit)
+    fun borrarTransferencia(id: String, alTerminar: () -> Unit)
     fun guardarPresupuesto(presupuesto: Presupuesto, alTerminar: () -> Unit)
     fun borrarPresupuesto(categoria: Categoria, alTerminar: () -> Unit)
     fun guardarMeta(meta: Meta, alTerminar: () -> Unit)
@@ -59,7 +79,9 @@ interface Acciones {
     fun borrarMeta(id: String, alTerminar: () -> Unit)
     fun guardarCompromiso(compromiso: Compromiso, alTerminar: () -> Unit)
     fun borrarCompromiso(id: String, alTerminar: () -> Unit)
-    fun pagar(pago: ProximoPago, alTerminar: () -> Unit)
+    fun pagar(pago: ProximoPago, cuentaId: String?, alTerminar: () -> Unit)
+    /** Entrega a [escribir] todos los movimientos de la cuenta como planilla CSV. */
+    fun exportar(escribir: suspend (String) -> Unit)
 }
 
 class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acciones {
@@ -69,8 +91,7 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
     private var carga: Job? = null
 
     override fun cambiarMes(mes: YearMonth) {
-        // Se vacía la lista para no mostrar los datos de un mes bajo el título de otro.
-        _estado.update { it.copy(mes = mes, movimientos = emptyList()) }
+        _estado.update { it.copy(mes = mes) }
         recargar()
     }
 
@@ -83,13 +104,21 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
         _estado.update { it.copy(cargando = true, errorCarga = null, hoy = LocalDate.now()) }
         try {
             coroutineScope {
-                val movimientos = async { repo.movimientos(_estado.value.mes) }
+                val mes = _estado.value.mes
+                val desde = mes.minusMonths(MESES_INFORME - 1L).atDay(1)
+                val historial = async { repo.movimientos(desde, mes.atEndOfMonth()) }
+                val transferencias = async { repo.transferencias(desde, mes.atEndOfMonth()) }
+                val cuentas = async { repo.cuentas() }
+                val sinCuenta = async { repo.contarSinCuenta() }
                 val presupuestos = async { repo.presupuestos() }
                 val metas = async { repo.metas() }
                 val compromisos = async { repo.compromisos() }
                 val pagos = async { repo.pagos() }
                 val nuevo = FinanzasEstado(
-                    movimientos = movimientos.await(),
+                    historial = historial.await(),
+                    transferencias = transferencias.await(),
+                    cuentas = cuentas.await(),
+                    sinCuenta = sinCuenta.await(),
                     presupuestos = presupuestos.await(),
                     metas = metas.await(),
                     compromisos = compromisos.await(),
@@ -97,7 +126,10 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                 )
                 _estado.update {
                     it.copy(
-                        movimientos = nuevo.movimientos,
+                        historial = nuevo.historial,
+                        transferencias = nuevo.transferencias,
+                        cuentas = nuevo.cuentas,
+                        sinCuenta = nuevo.sinCuenta,
                         presupuestos = nuevo.presupuestos,
                         metas = nuevo.metas,
                         compromisos = nuevo.compromisos,
@@ -122,6 +154,21 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
     override fun borrarMovimiento(id: String, alTerminar: () -> Unit) =
         ejecutar(alTerminar) { repo.borrarMovimiento(id) }
 
+    override fun guardarCuenta(cuenta: Cuenta, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.guardarCuenta(cuenta) }
+
+    override fun borrarCuenta(id: String, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.borrarCuenta(id) }
+
+    override fun asignarSinCuenta(cuentaId: String, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.asignarSinCuenta(cuentaId) }
+
+    override fun guardarTransferencia(transferencia: Transferencia, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.guardarTransferencia(transferencia) }
+
+    override fun borrarTransferencia(id: String, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.borrarTransferencia(id) }
+
     override fun guardarPresupuesto(presupuesto: Presupuesto, alTerminar: () -> Unit) =
         ejecutar(alTerminar) { repo.guardarPresupuesto(presupuesto) }
 
@@ -144,7 +191,7 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
         ejecutar(alTerminar) { repo.borrarCompromiso(id) }
 
     /** Pagar un compromiso es registrar un gasto de hoy enlazado a él. */
-    override fun pagar(pago: ProximoPago, alTerminar: () -> Unit) {
+    override fun pagar(pago: ProximoPago, cuentaId: String?, alTerminar: () -> Unit) {
         val gasto = Movimiento(
             id = UUID.randomUUID().toString(),
             tipo = Tipo.GASTO,
@@ -154,8 +201,26 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
             fecha = LocalDate.now(),
             compromisoId = pago.compromiso.id,
             periodo = pago.periodo,
+            cuentaId = cuentaId,
         )
         guardarMovimiento(gasto, alTerminar)
+    }
+
+    override fun exportar(escribir: suspend (String) -> Unit) {
+        viewModelScope.launch {
+            val mensaje = try {
+                val desde = LocalDate.of(1900, 1, 1)
+                val hasta = LocalDate.of(2999, 12, 31)
+                val todos = repo.movimientos(desde, hasta)
+                escribir(aCsv(todos, repo.transferencias(desde, hasta), repo.cuentas()))
+                if (todos.size == 1) "Se exportó 1 movimiento" else "Se exportaron ${todos.size} movimientos"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "No se pudo exportar. ${mensajeDeError(e)}"
+            }
+            _estado.update { it.copy(mensaje = mensaje) }
+        }
     }
 
     private fun ejecutar(alTerminar: () -> Unit, despues: () -> Unit = {}, accion: suspend () -> Unit) {

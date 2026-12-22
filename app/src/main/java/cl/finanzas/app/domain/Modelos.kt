@@ -1,5 +1,6 @@
 package cl.finanzas.app.domain
 
+import java.io.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -28,6 +29,8 @@ enum class Categoria(val etiqueta: String, val tipo: Tipo) {
     }
 }
 
+// Son Serializable para que un formulario abierto sobreviva a un giro de pantalla.
+
 data class Movimiento(
     val id: String,
     val tipo: Tipo,
@@ -37,9 +40,10 @@ data class Movimiento(
     val fecha: LocalDate,
     val compromisoId: String? = null,
     val periodo: YearMonth? = null,
-)
+    val cuentaId: String? = null,
+) : Serializable
 
-data class Presupuesto(val categoria: Categoria, val limite: Long)
+data class Presupuesto(val categoria: Categoria, val limite: Long) : Serializable
 
 data class Meta(
     val id: String,
@@ -47,7 +51,7 @@ data class Meta(
     val objetivo: Long,
     val ahorrado: Long,
     val fechaLimite: LocalDate?,
-)
+) : Serializable
 
 /** Pago mensual: con [cuotas] es una compra en cuotas; con null, un pago fijo sin término. */
 data class Compromiso(
@@ -57,7 +61,7 @@ data class Compromiso(
     val categoria: Categoria,
     val primerPago: LocalDate,
     val cuotas: Int?,
-)
+) : Serializable
 
 /** Mes ya pagado de un compromiso. */
 data class PagoHecho(val compromisoId: String, val periodo: YearMonth)

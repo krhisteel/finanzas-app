@@ -2,17 +2,31 @@ package cl.finanzas.app.data
 
 import cl.finanzas.app.domain.Categoria
 import cl.finanzas.app.domain.Compromiso
+import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.Meta
 import cl.finanzas.app.domain.Movimiento
 import cl.finanzas.app.domain.PagoHecho
 import cl.finanzas.app.domain.Presupuesto
-import java.time.YearMonth
+import cl.finanzas.app.domain.Transferencia
+import java.time.LocalDate
 
 /** Los "guardar" crean o actualizan según el id: repetir uno tras un corte de red no duplica. */
 interface FinanzasRepository {
-    suspend fun movimientos(mes: YearMonth): List<Movimiento>
+    /** Movimientos entre dos fechas, ambas incluidas, del más nuevo al más antiguo. */
+    suspend fun movimientos(desde: LocalDate, hasta: LocalDate): List<Movimiento>
     suspend fun guardarMovimiento(movimiento: Movimiento)
     suspend fun borrarMovimiento(id: String)
+
+    suspend fun cuentas(): List<Cuenta>
+    suspend fun guardarCuenta(cuenta: Cuenta)
+    /** Falla si la cuenta tiene movimientos o transferencias: en ese caso se archiva. */
+    suspend fun borrarCuenta(id: String)
+    suspend fun contarSinCuenta(): Long
+    suspend fun asignarSinCuenta(cuentaId: String)
+
+    suspend fun transferencias(desde: LocalDate, hasta: LocalDate): List<Transferencia>
+    suspend fun guardarTransferencia(transferencia: Transferencia)
+    suspend fun borrarTransferencia(id: String)
 
     suspend fun presupuestos(): List<Presupuesto>
     suspend fun guardarPresupuesto(presupuesto: Presupuesto)

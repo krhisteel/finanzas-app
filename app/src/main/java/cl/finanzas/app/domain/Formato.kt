@@ -17,6 +17,11 @@ fun conPuntos(digitos: String): String =
 /** -15000 -> "-$15.000" */
 fun pesos(monto: Long): String = (if (monto < 0) "-$" else "$") + conPuntos(abs(monto).toString())
 
+private val MES_CORTO = DateTimeFormatter.ofPattern("LLL", ESPANOL)
+
+/** "dic" */
+fun YearMonth.abreviado(): String = format(MES_CORTO).trimEnd('.')
+
 fun LocalDate.corta(): String = format(FECHA)
 
 fun YearMonth.titulo(): String = format(MES).replaceFirstChar { it.titlecase(ESPANOL) }

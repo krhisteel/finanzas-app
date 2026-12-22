@@ -2,15 +2,19 @@ package cl.finanzas.app.data
 
 import cl.finanzas.app.domain.Categoria
 import cl.finanzas.app.domain.Compromiso
+import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.Meta
 import cl.finanzas.app.domain.Movimiento
 import cl.finanzas.app.domain.PagoHecho
 import cl.finanzas.app.domain.Presupuesto
 import cl.finanzas.app.domain.Tipo
+import cl.finanzas.app.domain.TipoCuenta
+import cl.finanzas.app.domain.Transferencia
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.query.Count
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -25,19 +29,19 @@ import java.time.YearMonth
  */
 class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : FinanzasRepository {
 
-    override suspend fun movimientos(mes: YearMonth): List<Movimiento> = todas { desde, hasta ->
+    override suspend fun movimientos(desde: LocalDate, hasta: LocalDate): List<Movimiento> = todas { primera, ultima ->
         supabase.from("movimientos").select {
             filter {
                 // Sin "and", el segundo filtro sobre la misma columna se pierde.
                 and {
-                    gte("fecha", mes.atDay(1).toString())
-                    lte("fecha", mes.atEndOfMonth().toString())
+                    gte("fecha", desde.toString())
+                    lte("fecha", hasta.toString())
                 }
             }
             order("fecha", Order.DESCENDING)
             order("creado_en", Order.DESCENDING)
             order("id", Order.ASCENDING)
-            range(desde, hasta)
+            range(primera, ultima)
         }.decodeList<MovimientoFila>()
     }.map { it.aDominio() }
 
@@ -46,6 +50,58 @@ class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : Finanza
     }
 
     override suspend fun borrarMovimiento(id: String) = borrar("movimientos", "id", id)
+
+    override suspend fun cuentas(): List<Cuenta> =
+        supabase.from("cuentas_con_saldo").select { order("creado_en", Order.ASCENDING) }
+            .decodeList<CuentaFila>().map { fila ->
+                val tipo = TipoCuenta.entries.find { it.name.lowercase() == fila.tipo } ?: TipoCuenta.BANCO
+                Cuenta(fila.id, fila.nombre, tipo, fila.saldoInicial, fila.saldo, fila.archivada)
+            }
+
+    override suspend fun guardarCuenta(cuenta: Cuenta) {
+        supabase.from("cuentas").upsert(
+            with(cuenta) { CuentaDatosFila(id, nombre, tipo.name.lowercase(), saldoInicial, archivada) }
+        )
+    }
+
+    override suspend fun borrarCuenta(id: String) = borrar("cuentas", "id", id)
+
+    override suspend fun contarSinCuenta(): Long =
+        supabase.from("movimientos").select(Columns.list("id")) {
+            count(Count.EXACT)
+            filter { exact("cuenta_id", null) }
+            limit(1)
+        }.countOrNull() ?: 0
+
+    override suspend fun asignarSinCuenta(cuentaId: String) {
+        supabase.from("movimientos").update(buildJsonObject { put("cuenta_id", cuentaId) }) {
+            filter { exact("cuenta_id", null) }
+        }
+    }
+
+    override suspend fun transferencias(desde: LocalDate, hasta: LocalDate): List<Transferencia> =
+        todas { primera, ultima ->
+            supabase.from("transferencias").select {
+                filter {
+                    and {
+                        gte("fecha", desde.toString())
+                        lte("fecha", hasta.toString())
+                    }
+                }
+                order("fecha", Order.DESCENDING)
+                order("creado_en", Order.DESCENDING)
+                order("id", Order.ASCENDING)
+                range(primera, ultima)
+            }.decodeList<TransferenciaFila>()
+        }.map { Transferencia(it.id, it.origenId, it.destinoId, it.monto, LocalDate.parse(it.fecha)) }
+
+    override suspend fun guardarTransferencia(transferencia: Transferencia) {
+        supabase.from("transferencias").upsert(
+            with(transferencia) { TransferenciaFila(id, origenId, destinoId, monto, fecha.toString()) }
+        )
+    }
+
+    override suspend fun borrarTransferencia(id: String) = borrar("transferencias", "id", id)
 
     override suspend fun presupuestos(): List<Presupuesto> =
         supabase.from("presupuestos").select().decodeList<PresupuestoFila>()
@@ -144,20 +200,49 @@ private data class MovimientoFila(
     val fecha: String,
     @SerialName("compromiso_id") val compromisoId: String?,
     val periodo: String?,
+    @SerialName("cuenta_id") val cuentaId: String?,
 ) {
     constructor(m: Movimiento) : this(
         m.id, m.tipo.name.lowercase(), m.monto, m.categoria.name, m.descripcion, m.fecha.toString(),
-        m.compromisoId, m.periodo?.atDay(1)?.toString(),
+        m.compromisoId, m.periodo?.atDay(1)?.toString(), m.cuentaId,
     )
 
     fun aDominio(): Movimiento {
         val tipo = if (tipo == "ingreso") Tipo.INGRESO else Tipo.GASTO
         return Movimiento(
             id, tipo, monto, categoria(categoria, tipo), descripcion, LocalDate.parse(fecha),
-            compromisoId, periodo?.let { YearMonth.from(LocalDate.parse(it)) },
+            compromisoId, periodo?.let { YearMonth.from(LocalDate.parse(it)) }, cuentaId,
         )
     }
 }
+
+@Serializable
+private data class CuentaFila(
+    val id: String,
+    val nombre: String,
+    val tipo: String,
+    @SerialName("saldo_inicial") val saldoInicial: Long,
+    val saldo: Long,
+    val archivada: Boolean,
+)
+
+@Serializable
+private data class CuentaDatosFila(
+    val id: String,
+    val nombre: String,
+    val tipo: String,
+    @SerialName("saldo_inicial") val saldoInicial: Long,
+    val archivada: Boolean,
+)
+
+@Serializable
+private data class TransferenciaFila(
+    val id: String,
+    @SerialName("origen_id") val origenId: String,
+    @SerialName("destino_id") val destinoId: String,
+    val monto: Long,
+    val fecha: String,
+)
 
 @Serializable
 private data class PresupuestoFila(val categoria: String, val limite: Long)

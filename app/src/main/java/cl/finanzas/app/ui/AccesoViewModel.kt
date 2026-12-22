@@ -52,6 +52,16 @@ class AccesoViewModel(private val supabase: SupabaseClient) : ViewModel() {
         }
     }
 
+    /** Se llama al abrir el formulario de cambio de clave, para no mostrar un aviso anterior. */
+    fun limpiar() {
+        if (!_estado.value.ocupado) _estado.value = AccesoEstado()
+    }
+
+    fun cambiarClave(nueva: String) = ejecutar {
+        supabase.auth.updateUser { password = nueva }
+        "Contraseña actualizada"
+    }
+
     private fun ejecutar(accion: suspend () -> String?) {
         if (_estado.value.ocupado) return
         _estado.value = AccesoEstado(ocupado = true)

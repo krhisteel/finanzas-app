@@ -3,21 +3,29 @@ package cl.finanzas.app
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cl.finanzas.app.recordatorios.RecordatorioWorker
 import cl.finanzas.app.ui.AccesoViewModel
+import cl.finanzas.app.ui.BloqueoViewModel
 import cl.finanzas.app.ui.FinanzasViewModel
+import cl.finanzas.app.ui.PantallaBloqueo
+import cl.finanzas.app.ui.Perfil
+import cl.finanzas.app.ui.esOscuro
 import cl.finanzas.app.ui.PantallaAcceso
 import cl.finanzas.app.ui.PantallaCargando
 import cl.finanzas.app.ui.PantallaPrincipal
@@ -27,23 +35,48 @@ import cl.finanzas.app.ui.TemaFinanzas
 import io.github.jan.supabase.auth.status.SessionStatus
 
 class MainActivity : ComponentActivity() {
+    private val bloqueo by viewModels<BloqueoViewModel>()
+
+    override fun onStart() {
+        super.onStart()
+        bloqueo.alVolver()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) bloqueo.alSalir()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as FinanzasApp
         setContent {
-            TemaFinanzas {
-                if (app.configurada) Raiz(app) else PantallaSinConfigurar()
+            val oscuro = esOscuro(app.preferencias.apariencia)
+            val protegida = app.preferencias.bloqueo
+            LaunchedEffect(oscuro) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !oscuro
+                    isAppearanceLightNavigationBars = !oscuro
+                }
+            }
+            // Con el bloqueo activo tampoco se ve el contenido en la lista de apps recientes.
+            LaunchedEffect(protegida) {
+                if (protegida) window.addFlags(FLAG_SECURE) else window.clearFlags(FLAG_SECURE)
+            }
+            TemaFinanzas(oscuro) {
+                if (app.configurada) Raiz(app, bloqueo) else PantallaSinConfigurar()
             }
         }
     }
 }
 
 @Composable
-private fun Raiz(app: FinanzasApp) {
+private fun Raiz(app: FinanzasApp, bloqueo: BloqueoViewModel) {
     val acceso = viewModel { AccesoViewModel(app.supabase) }
     val sesion by acceso.sesion.collectAsStateWithLifecycle()
     val contexto = LocalContext.current
+    val guardado = rememberSaveableStateHolder()
 
     when (val actual = sesion) {
         SessionStatus.Initializing -> PantallaCargando()
@@ -72,7 +105,28 @@ private fun Raiz(app: FinanzasApp) {
                 finanzas.recargar()
                 onPauseOrDispose {}
             }
-            PantallaPrincipal(estado, finanzas, correo = usuario?.email, alSalir = acceso::salir)
+            if (app.preferencias.bloqueo && !bloqueo.desbloqueada) {
+                PantallaBloqueo(alDesbloquear = bloqueo::desbloquear) {
+                    app.preferencias.bloqueo = false
+                    acceso.salir()
+                }
+            } else {
+                val estadoAcceso by acceso.estado.collectAsStateWithLifecycle()
+                // Conserva lo que se estaba escribiendo si la app se bloquea entremedio.
+                guardado.SaveableStateProvider(usuario?.id ?: "sesion") {
+                    PantallaPrincipal(
+                        estado, finanzas,
+                        Perfil(
+                            correo = usuario?.email,
+                            preferencias = app.preferencias,
+                            acceso = estadoAcceso,
+                            cambiarClave = acceso::cambiarClave,
+                            limpiarAviso = acceso::limpiar,
+                            salir = acceso::salir,
+                        ),
+                    )
+                }
+            }
         }
     }
 }
