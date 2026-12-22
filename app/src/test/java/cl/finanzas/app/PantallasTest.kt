@@ -4,36 +4,43 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
+import cl.finanzas.app.data.Preferencias
 import cl.finanzas.app.domain.*
 import cl.finanzas.app.ui.AccesoEstado
+import cl.finanzas.app.ui.Perfil
 import cl.finanzas.app.ui.FinanzasViewModel
 import cl.finanzas.app.ui.PantallaAcceso
 import cl.finanzas.app.ui.PantallaPrincipal
 import cl.finanzas.app.ui.PuntosDeMiles
 import cl.finanzas.app.ui.TemaFinanzas
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
 
-/**
- * Los formularios no se prueban aquí: un campo de texto dentro de un diálogo nunca llega
- * a reposo en Robolectric. Sus operaciones están en FinanzasViewModelTest.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w390dp-h844dp-xhdpi")
 class PantallasTest {
@@ -43,21 +50,34 @@ class PantallasTest {
 
     private fun mostrar(oscuro: Boolean = false) {
         val vm = FinanzasViewModel(repo).apply { recargar() }
+        val perfil = Perfil("yo@correo.cl", Preferencias(regla.activity))
         regla.setContent {
             val estado by vm.estado.collectAsState()
-            TemaFinanzas(oscuro) { PantallaPrincipal(estado, vm, "yo@correo.cl") {} }
+            TemaFinanzas(oscuro) { PantallaPrincipal(estado, vm, perfil) }
         }
         regla.waitForIdle()
     }
 
     private fun conDatos() {
-        fun mov(id: String, tipo: Tipo, monto: Long, c: Categoria, texto: String = "") =
-            Movimiento(id, tipo, monto, c, texto, hoy)
-        repo.movimientos += listOf(
-            mov("1", Tipo.INGRESO, 850_000, Categoria.SUELDO),
-            mov("2", Tipo.GASTO, 96_500, Categoria.ALIMENTACION, "Compra del mes en el supermercado grande"),
-            mov("3", Tipo.GASTO, 52_000, Categoria.OCIO, "Concierto"),
+        fun mov(tipo: Tipo, monto: Long, c: Categoria, texto: String = "", fecha: LocalDate = hoy) {
+            val cuenta = if (c == Categoria.OCIO) "tarjeta" else "banco"
+            repo.movimientos += Movimiento("${repo.movimientos.size}", tipo, monto, c, texto, fecha, cuentaId = cuenta)
+        }
+        repo.cuentas += listOf(
+            Cuenta("banco", "Cuenta corriente", TipoCuenta.BANCO, 120_000, 0),
+            Cuenta("efectivo", "Billetera", TipoCuenta.EFECTIVO, 0, 0),
+            Cuenta("tarjeta", "Visa", TipoCuenta.CREDITO, -90_000, 0),
         )
+        repo.transferencias += Transferencia("t", "banco", "efectivo", 40_000, hoy)
+        mov(Tipo.INGRESO, 850_000, Categoria.SUELDO)
+        mov(Tipo.GASTO, 96_500, Categoria.ALIMENTACION, "Compra del mes en el supermercado grande")
+        mov(Tipo.GASTO, 52_000, Categoria.OCIO, "Concierto")
+        listOf(410_000L, 520_000L, 380_000L, 610_000L, 450_000L).forEachIndexed { i, gasto ->
+            val fecha = hoy.minusMonths(i + 1L).withDayOfMonth(1)
+            mov(Tipo.INGRESO, 800_000L - i * 40_000, Categoria.SUELDO, fecha = fecha)
+            mov(Tipo.GASTO, gasto - 80_000, Categoria.VIVIENDA, fecha = fecha)
+            mov(Tipo.GASTO, 80_000, Categoria.ALIMENTACION, fecha = fecha)
+        }
         repo.presupuestos += listOf(Presupuesto(Categoria.ALIMENTACION, 110_000), Presupuesto(Categoria.OCIO, 40_000))
         repo.metas += Meta("m", "Viaje al sur", 600_000, 150_000, hoy.plusMonths(5))
         repo.compromisos += listOf(
@@ -76,34 +96,215 @@ class PantallasTest {
         File(carpeta, "$nombre.png").outputStream().use { imagen.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun pestana(nombre: String): SemanticsNodeInteraction = regla.onAllNodesWithText(nombre).onLast()
+    private fun tocar(texto: String) {
+        regla.onAllNodesWithText(texto).onLast().performClick()
+        regla.waitForIdle()
+    }
 
-    @Test fun `el inicio muestra saldo y lo que hay que atender`() {
+    private fun tocarIcono(descripcion: String) {
+        regla.onNodeWithContentDescription(descripcion).performClick()
+        regla.waitForIdle()
+    }
+
+    private fun escribir(campo: String, texto: String) =
+        regla.onNode(hasSetTextAction() and hasText(campo)).performTextInput(texto)
+
+    @Test fun `recorre las secciones`() {
         conDatos()
         mostrar()
-        regla.onNodeWithText("$701.500").assertIsDisplayed()
+        regla.onAllNodesWithText("$701.500").onLast().assertIsDisplayed()
         regla.onNodeWithText("Arriendo").assertIsDisplayed()
+        capturar("01-inicio")
+        tocar("Registro")
+        capturar("02-registro")
+        tocar("Informes")
+        regla.onNodeWithText("Gastos por categoría").assertIsDisplayed()
+        capturar("03-informes")
+        tocar("Plan")
         regla.onNodeWithText("Superado por $12.000").assertIsDisplayed()
-        capturar("1-inicio")
-        listOf("Registro", "Límites", "Metas", "Pagos").forEachIndexed { i, nombre ->
-            pestana(nombre).performClick()
-            capturar("${i + 2}-$nombre")
-        }
+        capturar("04-presupuestos")
+        tocar("Metas de ahorro")
+        capturar("05-metas")
+        tocar("Pagos")
         regla.onNodeWithText("Cuota 1 de 6").assertIsDisplayed()
+        capturar("06-pagos")
+        tocarIcono("Perfil y ajustes")
+        regla.onNodeWithText("yo@correo.cl").assertIsDisplayed()
+        capturar("07-perfil")
+        tocarIcono("Cerrar")
+        tocar("Inicio")
+        tocar("Administrar")
+        capturar("12-cuentas")
+        tocar("Transferir")
+        capturar("13-transferir")
     }
 
     @Test fun `modo oscuro`() {
         conDatos()
         mostrar(oscuro = true)
-        capturar("6-oscuro")
+        capturar("10-oscuro-inicio")
+        tocar("Informes")
+        capturar("11-oscuro-informes")
+    }
+
+    @Test fun `ocultar montos tapa todas las cifras`() {
+        conDatos()
+        mostrar()
+        tocarIcono("Ocultar montos")
+        listOf("Inicio", "Registro", "Informes", "Plan", "Pagos").forEach {
+            tocar(it)
+            regla.onAllNodesWithText("$", substring = true).fetchSemanticsNodes().forEach { nodo ->
+                val texto = nodo.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString()
+                assertTrue("$it muestra $texto", Regex("\\$\\s?\\d").find(texto) == null)
+            }
+        }
+        tocarIcono("Mostrar montos")
+    }
+
+    @Test fun `al tocar un mes del grafico se ven sus cifras`() {
+        conDatos()
+        mostrar()
+        tocar("Informes")
+        val anterior = YearMonth.from(hoy).minusMonths(1)
+        tocarIcono("${anterior.titulo()}: ingresos $800.000, gastos $410.000")
+        regla.onNodeWithText("$410.000").assertIsDisplayed()
+    }
+
+    @Test fun `buscar en el registro`() {
+        conDatos()
+        mostrar()
+        tocar("Registro")
+        escribir("Buscar en este mes", "concierto")
+        regla.waitForIdle()
+        regla.onNodeWithText("Concierto").assertIsDisplayed()
+        regla.onNodeWithText("Sueldo").assertDoesNotExist()
+        tocar("Ingresos")
+        regla.onNodeWithText("Sin resultados").assertIsDisplayed()
+    }
+
+    @Test fun `agregar un gasto`() {
+        mostrar()
+        capturar("08-vacio")
+        tocarIcono("Agregar movimiento")
+        regla.onNodeWithText("Guardar").assertIsNotEnabled()
+        escribir("Monto", "012500x")
+        tocar("Transporte")
+        capturar("09-formulario")
+        tocar("Guardar")
+        val guardado = repo.movimientos.single()
+        assertEquals(12_500, guardado.monto)
+        assertEquals(Categoria.TRANSPORTE, guardado.categoria)
+        regla.onNodeWithText("Nuevo movimiento").assertDoesNotExist()
+        regla.onAllNodesWithText("-$12.500").onLast().assertIsDisplayed()
+    }
+
+    @Test fun `si falla se conserva lo escrito y se puede reintentar`() {
+        mostrar()
+        tocarIcono("Agregar movimiento")
+        escribir("Monto", "700")
+        repo.falla = IOException()
+        tocar("Guardar")
+        regla.onNodeWithText("Sin conexión", substring = true).assertIsDisplayed()
+        repo.falla = null
+        tocar("Guardar")
+        assertEquals(700, repo.movimientos.single().monto)
+    }
+
+    @Test fun `crear cuentas, transferir y corregir un saldo`() {
+        mostrar()
+        tocar("Agregar cuentas")
+        tocar("Nueva cuenta")
+        escribir("Nombre", "Banco")
+        escribir("Saldo actual", "100000")
+        tocar("Guardar")
+        tocar("Nueva cuenta")
+        tocar("Tarjeta de crédito")
+        escribir("Nombre", "Visa")
+        escribir("Deuda actual", "30000")
+        tocar("Guardar")
+        regla.onNodeWithText("-$30.000").assertExists()
+
+        tocar("Transferir")
+        escribir("Monto", "30000")
+        regla.onNodeWithText("Guardar").assertIsNotEnabled()
+        tocar("Visa")
+        tocar("Guardar")
+        assertEquals(listOf(70_000L, 0L), saldos())
+
+        tocar("Banco")
+        regla.onNode(hasSetTextAction() and hasText("Saldo actual")).performTextClearance()
+        escribir("Saldo actual", "0")
+        tocar("Guardar")
+        assertEquals(listOf(0L, 0L), saldos())
+        assertEquals(0, repo.movimientos.size)
+    }
+
+    private fun saldos() = runBlocking { repo.cuentas().sortedBy { it.nombre }.map { it.saldo } }
+
+    @Test fun `archivar una cuenta la quita de los formularios`() {
+        conDatos()
+        mostrar()
+        tocar("Administrar")
+        tocar("Billetera")
+        tocar("Archivar")
+        regla.onNodeWithText("Archivadas").assertExists()
+        tocarIcono("Cerrar")
+        tocarIcono("Agregar movimiento")
+        regla.onNodeWithText("Cuenta corriente").assertExists()
+        regla.onNodeWithText("Billetera").assertDoesNotExist()
+    }
+
+    @Test fun `asignar movimientos antiguos a una cuenta`() {
+        repo.cuentas += Cuenta("b", "Banco", TipoCuenta.BANCO, 0, 0)
+        repo.movimientos += Movimiento("1", Tipo.INGRESO, 500, Categoria.SUELDO, "", hoy)
+        mostrar()
+        tocar("Administrar")
+        tocar("Asignar a una cuenta")
+        tocar("Asignar")
+        assertEquals("b", repo.movimientos.single().cuentaId)
+        regla.onNodeWithText("Movimientos sin cuenta").assertDoesNotExist()
+    }
+
+    @Test fun `borrar pide confirmacion`() {
+        conDatos()
+        mostrar()
+        tocar("Registro")
+        tocar("Concierto")
+        tocarIcono("Eliminar")
+        assertTrue(repo.movimientos.any { it.descripcion == "Concierto" })
+        tocar("Sí, eliminar")
+        assertTrue(repo.movimientos.none { it.descripcion == "Concierto" })
+    }
+
+    @Test fun `crear presupuesto, meta y compra en cuotas`() {
+        mostrar()
+        tocar("Plan")
+        tocarIcono("Agregar presupuesto")
+        escribir("Límite mensual", "50000")
+        tocar("Guardar")
+        assertEquals(50_000, repo.presupuestos.single().limite)
+        tocar("Metas de ahorro")
+        tocarIcono("Agregar meta")
+        escribir("Nombre", "Viaje")
+        escribir("Monto objetivo", "100000")
+        tocar("Guardar")
+        assertEquals("Viaje", repo.metas.single().nombre)
+        tocar("Pagos")
+        tocarIcono("Agregar pago")
+        escribir("Nombre", "Notebook")
+        escribir("Monto de cada mes", "45990")
+        regla.onNode(isToggleable()).performScrollTo().performClick()
+        regla.onNodeWithText("Guardar").assertIsNotEnabled()
+        escribir("Cuotas por pagar", "6")
+        tocar("Guardar")
+        assertEquals(6, repo.compromisos.single().cuotas)
     }
 
     @Test fun `marcar un pago como hecho`() {
         conDatos()
         mostrar()
-        regla.onNodeWithText("Marcar como pagado").performClick()
-        regla.onNodeWithText("Pagado").performClick()
-        regla.waitForIdle()
+        tocar("Marcar como pagado")
+        tocar("Registrar")
         assertEquals(YearMonth.from(hoy.minusDays(2)), repo.movimientos.last().periodo)
         regla.onNodeWithText("Por pagar").assertDoesNotExist()
     }
@@ -111,7 +312,7 @@ class PantallasTest {
     @Test fun `pantalla de acceso`() {
         regla.setContent { TemaFinanzas { PantallaAcceso(AccesoEstado(), { _, _ -> }, { _, _ -> }) } }
         regla.onNodeWithText("Entrar").assertIsNotEnabled()
-        capturar("7-acceso")
+        capturar("00-acceso")
     }
 
     @Test fun `el cursor calza con los puntos de miles`() {

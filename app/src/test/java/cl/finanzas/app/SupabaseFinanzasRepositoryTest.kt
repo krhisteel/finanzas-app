@@ -45,10 +45,10 @@ class SupabaseFinanzasRepositoryTest {
         }
     )
 
-    @Test fun `lee los movimientos del mes`() = runBlocking {
+    @Test fun `lee los movimientos entre dos fechas`() = runBlocking {
         respuestas += HttpStatusCode.OK to """[{"id":"a","user_id":"u","tipo":"gasto","monto":500,"categoria":"NUEVA",
-            "descripcion":"","fecha":"2026-02-03","compromiso_id":"c","periodo":"2026-02-01","creado_en":"x"}]"""
-        val leido = repo.movimientos(YearMonth.of(2026, 2)).single()
+            "descripcion":"","fecha":"2026-02-03","compromiso_id":"c","periodo":"2026-02-01","cuenta_id":null,"creado_en":"x"}]"""
+        val leido = repo.movimientos(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)).single()
         assertEquals(Categoria.OTROS_GASTOS, leido.categoria)
         assertEquals(YearMonth.of(2026, 2), leido.periodo)
         val consulta = peticiones.single().consulta
@@ -74,6 +74,20 @@ class SupabaseFinanzasRepositoryTest {
         repo.guardarPresupuesto(Presupuesto(Categoria.OCIO, 1_000))
         val consulta = peticiones.single().consulta
         assertTrue(consulta, "on_conflict=user_id,categoria" in consulta)
+    }
+
+    @Test fun `asignar cuenta solo toca los movimientos sin cuenta`() = runBlocking {
+        repo.asignarSinCuenta("c")
+        val peticion = peticiones.single()
+        assertEquals("PATCH", peticion.metodo)
+        assertTrue(peticion.consulta, "cuenta_id=is.null" in peticion.consulta)
+        assertEquals("""{"cuenta_id":"c"}""", peticion.cuerpo)
+    }
+
+    @Test fun `guardar una cuenta no envia el saldo calculado`() = runBlocking {
+        repo.guardarCuenta(Cuenta("c", "Banco", TipoCuenta.BANCO, 100, 900))
+        assertTrue(peticiones.single().ruta.endsWith("/cuentas"))
+        assertFalse("\"saldo\"" in peticiones.single().cuerpo)
     }
 
     @Test fun `borrar siempre lleva filtro`() = runBlocking {

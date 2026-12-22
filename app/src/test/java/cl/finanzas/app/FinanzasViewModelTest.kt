@@ -38,6 +38,24 @@ class FinanzasViewModelTest {
         assertEquals("Superaste el presupuesto de Ocio por $500", vm.estado.value.mensaje)
     }
 
+    @Test fun `exporta todo aunque se mire otro mes`() = runTest {
+        repo.movimientos += gasto("viejo", 1).copy(fecha = LocalDate.of(2020, 1, 1))
+        repo.movimientos += gasto("nuevo", 2)
+        val vm = FinanzasViewModel(repo)
+        var csv = ""
+        vm.exportar { csv = it }
+        advanceUntilIdle()
+        assertEquals(3, csv.trim().lines().size)
+        assertEquals("Se exportaron 2 movimientos", vm.estado.value.mensaje)
+    }
+
+    @Test fun `si no se puede escribir el archivo se avisa`() = runTest {
+        val vm = FinanzasViewModel(repo)
+        vm.exportar { throw IOException() }
+        advanceUntilIdle()
+        assertTrue(vm.estado.value.mensaje!!.startsWith("No se pudo exportar"))
+    }
+
     @Test fun `un doble toque guarda una sola vez`() = runTest {
         val vm = FinanzasViewModel(repo)
         vm.guardarMovimiento(gasto("a", 100)) {}
@@ -61,10 +79,11 @@ class FinanzasViewModelTest {
         val arriendo = Compromiso("c", "Arriendo", 300, Categoria.VIVIENDA, LocalDate.now(), cuotas = 1)
         repo.compromisos += arriendo
         val vm = FinanzasViewModel(repo)
-        vm.pagar(proximoPago(arriendo, emptyList())!!) {}
+        vm.pagar(proximoPago(arriendo, emptyList())!!, "banco") {}
         advanceUntilIdle()
         assertNull(proximoPago(arriendo, vm.estado.value.pagos))
         assertEquals(300, resumir(vm.estado.value.movimientos).gastos)
+        assertEquals("banco", vm.estado.value.movimientos.single().cuentaId)
 
         vm.borrarMovimiento(vm.estado.value.movimientos.single().id) {}
         advanceUntilIdle()

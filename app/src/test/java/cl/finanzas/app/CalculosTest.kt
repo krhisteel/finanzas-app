@@ -77,6 +77,32 @@ class CalculosTest {
         assertNull(necesario(LocalDate.of(2026, 6, 1), ahorrado = 1_000))
     }
 
+    @Test fun `el patrimonio separa la deuda y omite las archivadas`() {
+        fun cuenta(tipo: TipoCuenta, saldo: Long, archivada: Boolean = false) =
+            Cuenta("$tipo$saldo", "", tipo, 0, saldo, archivada)
+        val total = patrimonio(
+            listOf(
+                cuenta(TipoCuenta.BANCO, 100), cuenta(TipoCuenta.EFECTIVO, -10), cuenta(TipoCuenta.CREDITO, -30),
+                cuenta(TipoCuenta.CREDITO, 5), cuenta(TipoCuenta.AHORRO, 999, archivada = true),
+            )
+        )
+        assertEquals(Patrimonio(disponible = 95, deuda = 30), total)
+    }
+
+    @Test fun `sugiere la ultima cuenta usada que siga activa`() {
+        val cuentas = listOf(
+            Cuenta("a", "A", TipoCuenta.BANCO, 0, 0), Cuenta("b", "B", TipoCuenta.BANCO, 0, 0),
+            Cuenta("c", "C", TipoCuenta.BANCO, 0, 0, archivada = true),
+        )
+        assertEquals("b", cuentaSugerida(cuentas, listOf(gasto(1).copy(cuentaId = "c"), gasto(2).copy(cuentaId = "b")))?.id)
+        assertEquals("a", cuentaSugerida(cuentas, emptyList())?.id)
+    }
+
+    @Test fun `corregir el saldo mueve el saldo de partida`() {
+        val cuenta = Cuenta("a", "A", TipoCuenta.BANCO, saldoInicial = 100, saldo = 70).conSaldo(200)
+        assertEquals(230, cuenta.saldoInicial)
+    }
+
     @Test fun `formato de pesos`() {
         assertEquals("$0", pesos(0))
         assertEquals("$999", pesos(999))
