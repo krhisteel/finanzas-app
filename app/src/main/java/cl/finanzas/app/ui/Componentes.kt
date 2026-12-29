@@ -49,7 +49,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +76,7 @@ import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.conPuntos
 import cl.finanzas.app.domain.corta
 import java.time.Instant
+import kotlin.math.roundToLong
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -143,10 +148,29 @@ val LocalOcultarMontos = staticCompositionLocalOf { false }
 @Composable
 fun dinero(monto: Long): String = if (LocalOcultarMontos.current) "$ ••••" else pesos(monto)
 
+/** Un monto que, al cambiar (otro mes, un movimiento nuevo), recorre las cifras hasta el valor nuevo. */
+@Composable
+fun montoAnimado(monto: Long): Long {
+    val animado = remember { Animatable(0f) }
+    LaunchedEffect(monto) { animado.animateTo(monto.toFloat(), tween(DURACION_CIFRAS, easing = FastOutSlowInEasing)) }
+    return animado.value.roundToLong()
+}
+
+/** Una fracción que crece desde cero al aparecer y se desliza al cambiar. */
+@Composable
+fun fraccionAnimada(fraccion: Float): Float {
+    val animada = remember { Animatable(0f) }
+    LaunchedEffect(fraccion) { animada.animateTo(fraccion, tween(DURACION_CIFRAS, easing = FastOutSlowInEasing)) }
+    return animada.value
+}
+
+const val DURACION_CIFRAS = 700
+
 @Composable
 fun Barra(fraccion: Float, color: Color = MaterialTheme.colorScheme.primary) {
+    val animada = fraccionAnimada(fraccion.coerceIn(0f, 1f))
     LinearProgressIndicator(
-        progress = { fraccion.coerceIn(0f, 1f) },
+        progress = { animada },
         modifier = Modifier.fillMaxWidth().height(8.dp),
         color = color,
         trackColor = MaterialTheme.colorScheme.surfaceVariant,

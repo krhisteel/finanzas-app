@@ -18,6 +18,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.AnnotatedString
 import cl.finanzas.app.data.Preferencias
 import cl.finanzas.app.domain.*
@@ -138,6 +141,29 @@ class PantallasTest {
         capturar("12-cuentas")
         tocar("Transferir")
         capturar("13-transferir")
+    }
+
+    @Test fun `deslizar un movimiento lo borra y se puede deshacer`() {
+        conDatos()
+        mostrar()
+        tocar("Registro")
+        regla.onNodeWithText("Concierto").performTouchInput { swipeLeft() }
+        regla.waitForIdle()
+        assertTrue(repo.movimientos.none { it.descripcion == "Concierto" })
+        capturar("14-deshacer")
+        tocar("Deshacer")
+        assertTrue(repo.movimientos.any { it.descripcion == "Concierto" })
+        regla.onNodeWithText("Concierto").assertIsDisplayed()
+    }
+
+    @Test fun `deslizar hacia los lados cambia de mes`() {
+        conDatos()
+        mostrar()
+        val siguiente = YearMonth.from(hoy).plusMonths(1).titulo()
+        regla.onNodeWithText("Mis cuentas").performTouchInput { swipeLeft() }
+        regla.onNodeWithText(siguiente).assertIsDisplayed()
+        regla.onNodeWithText("Mis cuentas").performTouchInput { swipeRight() }
+        regla.onNodeWithText(YearMonth.from(hoy).titulo()).assertIsDisplayed()
     }
 
     @Test fun `modo oscuro`() {

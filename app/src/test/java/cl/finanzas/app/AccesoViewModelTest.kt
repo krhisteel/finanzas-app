@@ -4,6 +4,7 @@ import cl.finanzas.app.ui.AccesoViewModel
 import cl.finanzas.app.ui.ESPERA_REENVIO_MS
 import cl.finanzas.app.ui.Paso
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.createSupabaseClient
 import io.ktor.client.engine.mock.MockEngine
@@ -45,6 +46,7 @@ class AccesoViewModelTest {
         }
         install(Auth) {
             sessionManager = MemorySessionManager()
+            codeVerifierCache = MemoryCodeVerifierCache()
             autoLoadFromStorage = false
             alwaysAutoRefresh = false
         }

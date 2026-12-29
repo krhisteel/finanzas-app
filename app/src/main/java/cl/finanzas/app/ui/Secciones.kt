@@ -1,5 +1,16 @@
 package cl.finanzas.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -105,10 +116,10 @@ private fun TarjetaSaldo(estado: FinanzasEstado) {
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Saldo del mes", color = colores.sobreDestacadoSuave)
-            Text(dinero(resumen.saldo), style = MaterialTheme.typography.displaySmall)
+            Text(dinero(montoAnimado(resumen.saldo)), style = MaterialTheme.typography.displaySmall)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                Cifra(Icons.Outlined.ArrowDownward, "Ingresos", dinero(resumen.ingresos), Modifier.weight(1f))
-                Cifra(Icons.Outlined.ArrowUpward, "Gastos", dinero(resumen.gastos), Modifier.weight(1f))
+                Cifra(Icons.Outlined.ArrowDownward, "Ingresos", dinero(montoAnimado(resumen.ingresos)), Modifier.weight(1f))
+                Cifra(Icons.Outlined.ArrowUpward, "Gastos", dinero(montoAnimado(resumen.gastos)), Modifier.weight(1f))
             }
             if (cambio != null) {
                 val mes = estado.mes.minusMonths(1).abreviado()
@@ -163,7 +174,9 @@ fun Buscador(texto: String, alCambiar: (String) -> Unit, tipo: Tipo?, alElegir: 
     }
 }
 
-fun LazyListScope.movimientos(estado: FinanzasEstado, texto: String, tipo: Tipo?, abrir: (Dialogo) -> Unit) {
+fun LazyListScope.movimientos(
+    estado: FinanzasEstado, texto: String, tipo: Tipo?, abrir: (Dialogo) -> Unit, borrar: (Movimiento) -> Unit = {},
+) {
     val visibles = filtrar(estado.movimientos, texto, tipo, estado.nombresCuentas)
     if (visibles.isEmpty()) {
         if (estado.movimientos.isNotEmpty()) {
@@ -190,11 +203,45 @@ fun LazyListScope.movimientos(estado: FinanzasEstado, texto: String, tipo: Tipo?
                 )
                 Tarjeta {
                     delDia.forEach { movimiento ->
-                        FilaMovimiento(movimiento, estado.nombresCuentas[movimiento.cuentaId]) { abrir(Dialogo.EditarMovimiento(movimiento)) }
+                        key(movimiento.id) {
+                            DeslizarParaBorrar(alBorrar = { borrar(movimiento) }) {
+                                FilaMovimiento(movimiento, estado.nombresCuentas[movimiento.cuentaId]) {
+                                    abrir(Dialogo.EditarMovimiento(movimiento))
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** Deslizar una fila hacia la izquierda la borra; el fondo rojo con el basurero muestra qué va a pasar. */
+@Composable
+private fun DeslizarParaBorrar(alBorrar: () -> Unit, contenido: @Composable () -> Unit) {
+    val estado = rememberSwipeToDismissBoxState()
+    SwipeToDismissBox(
+        state = estado,
+        enableDismissFromStartToEnd = false,
+        onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) alBorrar() },
+        backgroundContent = {
+            val activo = estado.targetValue == SwipeToDismissBoxValue.EndToStart
+            val fondo by animateColorAsState(
+                if (activo) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.errorContainer, label = "fondo",
+            )
+            Box(
+                Modifier.fillMaxSize().background(fondo, MaterialTheme.shapes.small).padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    Icons.Outlined.Delete, contentDescription = "Borrar",
+                    tint = if (activo) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        },
+    ) {
+        Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) { contenido() }
     }
 }
 

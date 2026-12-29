@@ -1,5 +1,6 @@
 package cl.finanzas.app.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,7 +152,10 @@ private fun GraficoMeses(meses: List<ResumenMes>) {
                 Column(
                     Modifier.weight(1f)
                         .background(
-                            if (activo) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.Transparent,
+                            animateColorAsState(
+                                if (activo) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.Transparent,
+                                label = "mes elegido",
+                            ).value,
                             MaterialTheme.shapes.small,
                         )
                         .selectable(selected = activo, onClick = elegir)
@@ -187,11 +191,12 @@ private fun GraficoMeses(meses: List<ResumenMes>) {
 
 @Composable
 private fun Columna(fraccion: Float, color: Color) {
-    if (fraccion <= 0f) {
+    val animada = fraccionAnimada(fraccion)
+    if (animada <= 0f) {
         Box(Modifier.width(14.dp))
     } else {
         Box(
-            Modifier.width(14.dp).fillMaxHeight(fraccion.coerceAtLeast(0.015f))
+            Modifier.width(14.dp).fillMaxHeight(animada.coerceAtLeast(0.015f))
                 .background(color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
         )
     }

@@ -1,6 +1,23 @@
 package cl.finanzas.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import cl.finanzas.app.domain.Movimiento
+import java.time.YearMonth
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -77,6 +94,10 @@ fun PantallaPrincipal(estado: FinanzasEstado, acciones: Acciones, perfil: Perfil
     var tipo by rememberSaveable { mutableStateOf<Tipo?>(null) }
     var dialogo by rememberSaveable { mutableStateOf<Dialogo?>(null) }
     val avisos = remember { SnackbarHostState() }
+    val alcance = rememberCoroutineScope()
+    val vibrar = LocalHapticFeedback.current
+    var actualizando by remember { mutableStateOf(false) }
+    LaunchedEffect(estado.cargando) { if (!estado.cargando) actualizando = false }
     // Se guardan aquí para volver al mismo punto de la lista después de abrir un formulario.
     val listas = Seccion.entries.associateWith { rememberLazyListState() }
 
@@ -87,6 +108,27 @@ fun PantallaPrincipal(estado: FinanzasEstado, acciones: Acciones, perfil: Perfil
         }
     }
     BackHandler(enabled = seccion != Seccion.INICIO) { seccion = Seccion.INICIO }
+
+    // Borrar un movimiento deslizándolo, con la opción de deshacer durante unos segundos.
+    val borrarConDeshacer: (Movimiento) -> Unit = { movimiento ->
+        vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+        acciones.borrarMovimiento(movimiento.id) {
+            alcance.launch {
+                val respuesta = avisos.showSnackbar(
+                    "Movimiento eliminado", actionLabel = "Deshacer", duration = SnackbarDuration.Short,
+                )
+                if (respuesta == SnackbarResult.ActionPerformed) acciones.guardarMovimiento(movimiento) {}
+            }
+        }
+    }
+    val cambiarMes: (Int) -> Unit = { pasos ->
+        vibrar.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        acciones.cambiarMes(estado.mes.plusMonths(pasos.toLong()))
+    }
+    // El gesto se instala una sola vez: así siempre usa el mes actual y no el del momento en que se instaló.
+    val cambiarMesActual by rememberUpdatedState(cambiarMes)
+    val deslizar = remember { Modifier.deslizarMes { cambiarMesActual(it) } }
+    val conMes = seccion != Seccion.PAGOS && !(seccion == Seccion.PLAN && verMetas)
 
     val abrir: (Dialogo) -> Unit = {
         acciones.limpiarError()
@@ -148,7 +190,10 @@ fun PantallaPrincipal(estado: FinanzasEstado, acciones: Acciones, perfil: Perfil
                 },
                 floatingActionButton = {
                     if (nuevo != null && textoAgregar != null) {
+                        val lista = listas.getValue(seccion)
+                        val arriba by remember(lista) { derivedStateOf { lista.firstVisibleItemIndex == 0 } }
                         ExtendedFloatingActionButton(
+                            expanded = arriba,
                             text = { Text(textoAgregar) },
                             icon = {
                                 Icon(Icons.Default.Add, contentDescription = "Agregar ${textoAgregar.lowercase()}")
@@ -162,31 +207,43 @@ fun PantallaPrincipal(estado: FinanzasEstado, acciones: Acciones, perfil: Perfil
                 snackbarHost = { SnackbarHost(avisos) },
             ) { margenes ->
                 Column(Modifier.fillMaxSize().padding(margenes)) {
-                    if (estado.cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (estado.cargando && !actualizando) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (seccion == Seccion.PLAN) SelectorPlan(verMetas) { verMetas = it }
-                    if (seccion != Seccion.PAGOS && !(seccion == Seccion.PLAN && verMetas)) SelectorMes(estado, acciones)
+                    if (conMes) SelectorMes(estado.mes, cambiarMes)
                     if (seccion == Seccion.MOVIMIENTOS) Buscador(texto, { texto = it }, tipo) { tipo = it }
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = listas.getValue(seccion),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    PullToRefreshBox(
+                        isRefreshing = actualizando,
+                        onRefresh = { actualizando = true; acciones.recargar() },
+                        modifier = Modifier.fillMaxSize().then(if (conMes) deslizar else Modifier),
                     ) {
-                        estado.errorCarga?.let { error ->
-                            item {
-                                Tarjeta {
-                                    AvisoError(error)
-                                    Text("Puede que los datos no estén al día.")
-                                    TextButton(onClick = acciones::recargar) { Text("Reintentar") }
+                        AnimatedContent(
+                            targetState = seccion,
+                            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(120)) },
+                            label = "seccion",
+                        ) { actual ->
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = listas.getValue(actual),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                estado.errorCarga?.let { error ->
+                                    item {
+                                        Tarjeta {
+                                            AvisoError(error)
+                                            Text("Puede que los datos no estén al día.")
+                                            TextButton(onClick = acciones::recargar) { Text("Reintentar") }
+                                        }
+                                    }
+                                }
+                                when (actual) {
+                                    Seccion.INICIO -> inicio(estado, abrir) { seccion = it }
+                                    Seccion.MOVIMIENTOS -> movimientos(estado, texto, tipo, abrir, borrarConDeshacer)
+                                    Seccion.INFORMES -> informes(estado)
+                                    Seccion.PLAN -> if (verMetas) metas(estado, abrir) else presupuestos(estado, abrir)
+                                    Seccion.PAGOS -> pagos(estado, abrir)
                                 }
                             }
-                        }
-                        when (seccion) {
-                            Seccion.INICIO -> inicio(estado, abrir) { seccion = it }
-                            Seccion.MOVIMIENTOS -> movimientos(estado, texto, tipo, abrir)
-                            Seccion.INFORMES -> informes(estado)
-                            Seccion.PLAN -> if (verMetas) metas(estado, abrir) else presupuestos(estado, abrir)
-                            Seccion.PAGOS -> pagos(estado, abrir)
                         }
                     }
                 }
@@ -211,19 +268,40 @@ private fun SelectorPlan(verMetas: Boolean, alCambiar: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun SelectorMes(estado: FinanzasEstado, acciones: Acciones) {
+private fun SelectorMes(mes: YearMonth, cambiarMes: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { acciones.cambiarMes(estado.mes.minusMonths(1)) }) {
+        IconButton(onClick = { cambiarMes(-1) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mes anterior")
         }
-        Text(
-            estado.mes.titulo(),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-        IconButton(onClick = { acciones.cambiarMes(estado.mes.plusMonths(1)) }) {
+        AnimatedContent(
+            targetState = mes,
+            transitionSpec = {
+                val avanza = targetState > initialState
+                (slideInHorizontally { if (avanza) it / 3 else -it / 3 } + fadeIn()) togetherWith
+                    (slideOutHorizontally { if (avanza) -it / 3 else it / 3 } + fadeOut())
+            },
+            modifier = Modifier.weight(1f),
+            label = "mes",
+        ) {
+            Text(
+                it.titulo(),
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+        IconButton(onClick = { cambiarMes(1) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Mes siguiente")
         }
     }
+}
+
+/** Deslizar el contenido hacia los lados cambia de mes, como pasar páginas. */
+private fun Modifier.deslizarMes(cambiarMes: (Int) -> Unit) = pointerInput(Unit) {
+    val umbral = 96.dp.toPx()
+    var recorrido = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { recorrido = 0f },
+        onDragEnd = { if (abs(recorrido) > umbral) cambiarMes(if (recorrido < 0) 1 else -1) },
+    ) { _, avance -> recorrido += avance }
 }

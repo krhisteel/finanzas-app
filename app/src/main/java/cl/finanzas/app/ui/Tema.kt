@@ -40,6 +40,7 @@ private val Claro = lightColorScheme(
     surfaceContainer = Color(0xFFFBEEF1), surfaceContainerHigh = Color(0xFFF7E8EC),
     surfaceContainerHighest = Color(0xFFF2DDE3),
     outline = Color(0xFF847378), outlineVariant = Color(0xFFD7C1C7),
+    inverseSurface = Color(0xFF382E31), inverseOnSurface = Color(0xFFFDEDF0), inversePrimary = Color(0xFFFFB1C8),
 )
 
 private val Oscuro = darkColorScheme(
@@ -58,6 +59,7 @@ private val Oscuro = darkColorScheme(
     surfaceContainer = Color(0xFF261D20), surfaceContainerHigh = Color(0xFF31282A),
     surfaceContainerHighest = Color(0xFF3C3235),
     outline = Color(0xFFA08C91), outlineVariant = Color(0xFF524348),
+    inverseSurface = Color(0xFFEFDFE2), inverseOnSurface = Color(0xFF382E31), inversePrimary = Color(0xFF9C3D63),
 )
 
 /** Colores que Material no define. Los del gráfico se eligieron para distinguirse también con daltonismo. */
