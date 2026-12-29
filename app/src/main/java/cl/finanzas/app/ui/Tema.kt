@@ -23,40 +23,41 @@ import androidx.compose.ui.unit.sp
 import cl.finanzas.app.R
 import cl.finanzas.app.data.Apariencia
 
+// Rosa pastel: superficies rosadas muy suaves, rosa frambuesa en lo interactivo y ciruela en lo destacado.
 private val Claro = lightColorScheme(
-    primary = Color(0xFF0B5D4B), onPrimary = Color.White,
-    primaryContainer = Color(0xFFCDE8DE), onPrimaryContainer = Color(0xFF05382D),
-    secondary = Color(0xFF4B635A), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD5E8DF), onSecondaryContainer = Color(0xFF0A1F18),
+    primary = Color(0xFF9C3D63), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFBD9E5), onPrimaryContainer = Color(0xFF3F0A22),
+    secondary = Color(0xFF725763), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF6DDE7), onSecondaryContainer = Color(0xFF2A151E),
     tertiary = Color(0xFF8A5A00), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFE3B0), onTertiaryContainer = Color(0xFF5C3B00),
     error = Color(0xFFB3261E), onError = Color.White,
     errorContainer = Color(0xFFFADCD9), onErrorContainer = Color(0xFF7A1610),
-    background = Color(0xFFF6F9F7), onBackground = Color(0xFF18201D),
-    surface = Color(0xFFF6F9F7), onSurface = Color(0xFF18201D),
-    surfaceVariant = Color(0xFFDFE7E3), onSurfaceVariant = Color(0xFF47534E),
+    background = Color(0xFFFFF8F9), onBackground = Color(0xFF22191C),
+    surface = Color(0xFFFFF8F9), onSurface = Color(0xFF22191C),
+    surfaceVariant = Color(0xFFF2DDE3), onSurfaceVariant = Color(0xFF524348),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFECF2EF), surfaceContainerHigh = Color(0xFFE8EFEB),
-    surfaceContainerHighest = Color(0xFFDFE7E3),
-    outline = Color(0xFF76837D), outlineVariant = Color(0xFFC6D0CB),
+    surfaceContainer = Color(0xFFFBEEF1), surfaceContainerHigh = Color(0xFFF7E8EC),
+    surfaceContainerHighest = Color(0xFFF2DDE3),
+    outline = Color(0xFF847378), outlineVariant = Color(0xFFD7C1C7),
 )
 
 private val Oscuro = darkColorScheme(
-    primary = Color(0xFF8AD6BE), onPrimary = Color(0xFF00382B),
-    primaryContainer = Color(0xFF12503F), onPrimaryContainer = Color(0xFFCDE8DE),
-    secondary = Color(0xFFB4CCC1), onSecondary = Color(0xFF20352D),
-    secondaryContainer = Color(0xFF364B43), onSecondaryContainer = Color(0xFFD5E8DF),
+    primary = Color(0xFFFFB1C8), onPrimary = Color(0xFF5E1133),
+    primaryContainer = Color(0xFF7B2949), onPrimaryContainer = Color(0xFFFFD9E3),
+    secondary = Color(0xFFE2BDC9), onSecondary = Color(0xFF422932),
+    secondaryContainer = Color(0xFF5A3F49), onSecondaryContainer = Color(0xFFFFD9E3),
     tertiary = Color(0xFFF2C14E), onTertiary = Color(0xFF432C00),
     tertiaryContainer = Color(0xFF5C3F00), onTertiaryContainer = Color(0xFFFFE3B0),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF7A1610), onErrorContainer = Color(0xFFFADCD9),
-    background = Color(0xFF101614), onBackground = Color(0xFFDFE5E2),
-    surface = Color(0xFF101614), onSurface = Color(0xFFDFE5E2),
-    surfaceVariant = Color(0xFF3B4642), onSurfaceVariant = Color(0xFFBBC7C1),
-    surfaceContainerLowest = Color(0xFF0B100E), surfaceContainerLow = Color(0xFF1A221F),
-    surfaceContainer = Color(0xFF1C2421), surfaceContainerHigh = Color(0xFF26302C),
-    surfaceContainerHighest = Color(0xFF313B37),
-    outline = Color(0xFF85918B), outlineVariant = Color(0xFF3F4A46),
+    background = Color(0xFF191113), onBackground = Color(0xFFEFDFE2),
+    surface = Color(0xFF191113), onSurface = Color(0xFFEFDFE2),
+    surfaceVariant = Color(0xFF524348), onSurfaceVariant = Color(0xFFD7C1C7),
+    surfaceContainerLowest = Color(0xFF130C0E), surfaceContainerLow = Color(0xFF22191C),
+    surfaceContainer = Color(0xFF261D20), surfaceContainerHigh = Color(0xFF31282A),
+    surfaceContainerHighest = Color(0xFF3C3235),
+    outline = Color(0xFFA08C91), outlineVariant = Color(0xFF524348),
 )
 
 /** Colores que Material no define. Los del gráfico se eligieron para distinguirse también con daltonismo. */
@@ -64,13 +65,13 @@ private val Oscuro = darkColorScheme(
 data class ColoresFinanzas(
     val serieIngresos: Color,
     val serieGastos: Color,
-    val destacado: Color = Color(0xFF0A3D33),
+    val destacado: Color = Color(0xFF5C1F3C),
     val sobreDestacado: Color = Color.White,
-    val sobreDestacadoSuave: Color = Color(0xFFB9D6CC),
+    val sobreDestacadoSuave: Color = Color(0xFFF5C6D6),
 )
 
-private val ColoresClaro = ColoresFinanzas(serieIngresos = Color(0xFF12805F), serieGastos = Color(0xFFD97706))
-private val ColoresOscuro = ColoresFinanzas(serieIngresos = Color(0xFF2FA583), serieGastos = Color(0xFFD07A2A))
+private val ColoresClaro = ColoresFinanzas(serieIngresos = Color(0xFF3E6FB0), serieGastos = Color(0xFFC2477A))
+private val ColoresOscuro = ColoresFinanzas(serieIngresos = Color(0xFF6F9BE0), serieGastos = Color(0xFFE0789E))
 
 val LocalColores = staticCompositionLocalOf { ColoresClaro }
 
