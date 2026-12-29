@@ -1,5 +1,15 @@
 package cl.finanzas.app
 
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
+import cl.finanzas.app.domain.LineaLeida
+import cl.finanzas.app.ui.LectorTexto
+import cl.finanzas.app.ui.LocalLectorTexto
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
@@ -53,12 +63,23 @@ class PantallasTest {
     private val hoy = LocalDate.now()
     private val repo = RepositorioFalso()
 
-    private fun mostrar(oscuro: Boolean = false, nuevoGasto: Boolean = false) {
+    private fun mostrar(oscuro: Boolean = false, nuevoGasto: Boolean = false, lector: LectorTexto = LectorTexto { _, _ -> emptyList() }) {
         val vm = FinanzasViewModel(repo).apply { recargar() }
         val perfil = Perfil("yo@correo.cl", Preferencias(regla.activity))
+        // Elegir una foto devuelve al instante una imagen de prueba, sin abrir la galería.
+        val registro = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+            ) {
+                dispatchResult(requestCode, Uri.parse("content://prueba/boleta.jpg"))
+            }
+        }
+        val dueno = object : ActivityResultRegistryOwner { override val activityResultRegistry = registro }
         regla.setContent {
             val estado by vm.estado.collectAsState()
-            TemaFinanzas(oscuro) { PantallaPrincipal(estado, vm, perfil, nuevoGasto) }
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides dueno, LocalLectorTexto provides lector) {
+                TemaFinanzas(oscuro) { PantallaPrincipal(estado, vm, perfil, nuevoGasto) }
+            }
         }
         regla.waitForIdle()
     }
@@ -172,6 +193,40 @@ class PantallasTest {
         mostrar(nuevoGasto = true)
         regla.onNodeWithText("Nuevo movimiento").assertIsDisplayed()
         regla.onNodeWithText("Gasto").assertIsSelected()
+    }
+
+    @Test fun `escanear una boleta llena el formulario`() {
+        conDatos()
+        val boleta = """
+            FARMACIAS CRUZ VERDE
+            BOLETA ELECTRONICA N° 99812
+            ${hoy.minusDays(1).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }}
+            PARACETAMOL 500MG     2.490
+            TOTAL               $ 2.490
+        """.trimIndent().lines().map { LineaLeida(it) }
+        mostrar(lector = { _, _ -> boleta })
+        tocarIcono("Agregar movimiento")
+        tocar("Escanear boleta")
+        tocar("Elegir de la galería")
+        regla.onNodeWithText("Leímos total $2.490", substring = true).assertIsDisplayed()
+        regla.onNodeWithText("Farmacias Cruz Verde").assertExists()
+        regla.onNodeWithText("Salud").assertIsSelected()
+        capturar("15-boleta")
+        tocar("Guardar")
+        val guardado = repo.movimientos.last()
+        assertEquals(2_490L, guardado.monto)
+        assertEquals(Categoria.SALUD, guardado.categoria)
+        assertEquals(hoy.minusDays(1), guardado.fecha)
+        assertEquals("Farmacias Cruz Verde", guardado.descripcion)
+    }
+
+    @Test fun `una foto ilegible avisa sin tocar el formulario`() {
+        conDatos()
+        mostrar(lector = { _, _ -> listOf(LineaLeida("~~ ## ~~")) })
+        tocarIcono("Agregar movimiento")
+        tocar("Escanear boleta")
+        tocar("Elegir de la galería")
+        regla.onNodeWithText("No pudimos leer la boleta", substring = true).assertIsDisplayed()
     }
 
     @Test fun `modo oscuro`() {

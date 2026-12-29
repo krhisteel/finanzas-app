@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.mlkit.texto)
 
     implementation(platform(libs.supabase.bom))
     implementation(libs.supabase.auth)

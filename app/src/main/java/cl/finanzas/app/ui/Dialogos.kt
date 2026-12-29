@@ -164,6 +164,15 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
                 }
             }
         }
+        if (actual == null) {
+            EscanearBoleta(estado.hoy) { boleta ->
+                tipo = Tipo.GASTO
+                boleta.monto?.let { monto = it.toString() }
+                boleta.fecha?.let { fecha = it }
+                boleta.comercio?.let { descripcion = it }
+                categoria = boleta.categoria ?: if (categoria.tipo == Tipo.GASTO) categoria else Categoria.de(Tipo.GASTO).first()
+            }
+        }
         CampoMonto(monto, { monto = it })
         CampoCategoria(categoria, Categoria.de(tipo)) { categoria = it }
         CampoCuenta(
