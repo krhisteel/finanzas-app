@@ -48,6 +48,22 @@ import cl.finanzas.app.domain.tendencia
 import cl.finanzas.app.domain.titulo
 import cl.finanzas.app.domain.variacion
 import java.time.YearMonth
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import cl.finanzas.app.domain.informeMensual
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 fun LazyListScope.informes(estado: FinanzasEstado) {
     if (estado.historial.isEmpty()) {
@@ -63,6 +79,8 @@ fun LazyListScope.informes(estado: FinanzasEstado) {
     }
     val resumen = resumir(estado.movimientos)
     val anteriores = mesAnteriorComparable(estado.historial, estado.mes, estado.hoy)
+
+    item(key = "pdf") { BotonesPdf(estado) }
 
     item { Tarjeta { GraficoMeses(tendencia(estado.historial, estado.mes)) } }
     item {
@@ -210,5 +228,56 @@ private fun Leyenda(nombre: String, valor: String, color: Color, modifier: Modif
             Text(nombre, style = MaterialTheme.typography.bodyMedium)
         }
         Text(valor, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Guardar en el teléfono o compartir el informe del mes elegido como PDF. */
+@Composable
+private fun BotonesPdf(estado: FinanzasEstado) {
+    val contexto = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var trabajando by remember { mutableStateOf(false) }
+    val informe = {
+        informeMensual(estado.mes, estado.hoy, estado.historial, estado.presupuestos, estado.cuentas, estado.estadoDeudas)
+    }
+    fun aviso(texto: String) = Toast.makeText(contexto, texto, Toast.LENGTH_LONG).show()
+    fun enSegundoPlano(trabajo: suspend () -> Unit) {
+        trabajando = true
+        alcance.launch {
+            try {
+                trabajo()
+            } catch (e: Exception) {
+                aviso("No se pudo crear el informe. Intenta de nuevo.")
+            } finally {
+                trabajando = false
+            }
+        }
+    }
+    val guardar = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) enSegundoPlano {
+            val datos = informe()
+            withContext(Dispatchers.IO) {
+                contexto.contentResolver.openOutputStream(uri)?.use { escribirInformePdf(datos, it) }
+                    ?: error("sin acceso al archivo")
+            }
+            aviso("Informe guardado")
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalButton(onClick = { guardar.launch(informe().nombreArchivo) }, enabled = !trabajando) {
+            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, Modifier.size(18.dp))
+            Text("Guardar PDF", Modifier.padding(start = 8.dp))
+        }
+        OutlinedButton(onClick = {
+            enSegundoPlano {
+                val datos = informe()
+                // Se escribe fuera del hilo principal; luego se abre el menú de compartir.
+                withContext(Dispatchers.IO) { compartirInformePdf(contexto, datos) }
+            }
+        }, enabled = !trabajando) {
+            Icon(Icons.Outlined.Share, contentDescription = null, Modifier.size(18.dp))
+            Text("Compartir", Modifier.padding(start = 8.dp))
+        }
+        if (trabajando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
     }
 }

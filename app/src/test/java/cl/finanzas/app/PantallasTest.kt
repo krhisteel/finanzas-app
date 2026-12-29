@@ -348,6 +348,15 @@ class PantallasTest {
         assertEquals(primero, repo.movimientos.last().fecha)
     }
 
+    @Test fun `informes ofrece guardar y compartir en pdf`() {
+        conDatos()
+        mostrar()
+        tocar("Informes")
+        regla.onNodeWithText("Guardar PDF").assertIsDisplayed()
+        regla.onNodeWithText("Compartir").assertIsDisplayed()
+        capturar("25-informes-pdf")
+    }
+
     @Test fun `modo oscuro`() {
         conDatos()
         mostrar(oscuro = true)
