@@ -67,9 +67,12 @@ import java.time.YearMonth
 
 private const val ULTIMOS = 4
 
-fun LazyListScope.inicio(estado: FinanzasEstado, abrir: (Dialogo) -> Unit, irA: (Seccion) -> Unit) {
+fun LazyListScope.inicio(
+    estado: FinanzasEstado, abrir: (Dialogo) -> Unit, irA: (Seccion) -> Unit, verDeudas: () -> Unit = {},
+) {
     item { TarjetaSaldo(estado) }
     item { ResumenCuentas(estado, abrir) }
+    resumenDeudas(estado, verDeudas)
 
     val porPagar = proximosPagos(estado.compromisos, estado.pagos)
         .filter { it.estado(estado.hoy) != EstadoPago.FUTURO }

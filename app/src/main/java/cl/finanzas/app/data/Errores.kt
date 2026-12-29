@@ -24,7 +24,7 @@ fun mensajeDeError(error: Throwable): String = when (error) {
     }
     is PostgrestRestException -> when (error.code) {
         "23505" -> "Ese pago ya estaba registrado."
-        "23503" -> "Esta cuenta tiene movimientos o transferencias. Archívala en vez de eliminarla."
+        "23503" -> "Esta cuenta tiene movimientos, transferencias o deudas. Archívala en vez de eliminarla."
         "23514" -> "El monto o los datos no son válidos."
         else -> "El servidor rechazó la operación. Inténtalo de nuevo."
     }

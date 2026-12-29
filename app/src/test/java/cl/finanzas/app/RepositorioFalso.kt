@@ -12,6 +12,8 @@ class RepositorioFalso : FinanzasRepository {
     val cuentas = mutableListOf<Cuenta>()
     val transferencias = mutableListOf<Transferencia>()
     val categorias = mutableListOf<Categoria>()
+    val deudas = mutableListOf<Deuda>()
+    val abonosDeuda = mutableListOf<AbonoDeuda>()
     var falla: Exception? = null
     var fallarAlGuardar = false
 
@@ -73,4 +75,20 @@ class RepositorioFalso : FinanzasRepository {
         categorias.removeAll { it.clave == categoria.clave }
         categorias += categoria
     }
+    override suspend fun deudas() = responder { deudas.toList() }
+    override suspend fun guardarDeuda(deuda: Deuda) = responder {
+        deudas.removeAll { it.id == deuda.id }
+        deudas += deuda
+    }
+    override suspend fun borrarDeuda(id: String) = responder {
+        deudas.removeAll { it.id == id }
+        abonosDeuda.removeAll { it.deudaId == id }
+        Unit
+    }
+    override suspend fun abonosDeuda() = responder { abonosDeuda.toList() }
+    override suspend fun guardarAbonoDeuda(abono: AbonoDeuda) = responder {
+        abonosDeuda.removeAll { it.id == abono.id }
+        abonosDeuda += abono
+    }
+    override suspend fun borrarAbonoDeuda(id: String) = responder { abonosDeuda.removeAll { it.id == id }; Unit }
 }

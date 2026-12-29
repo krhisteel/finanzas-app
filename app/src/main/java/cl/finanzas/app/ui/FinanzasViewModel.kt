@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import cl.finanzas.app.data.FinanzasRepository
 import cl.finanzas.app.data.mensajeDeError
 import cl.finanzas.app.domain.Categoria
+import cl.finanzas.app.domain.estadoDeudas
+import cl.finanzas.app.domain.Deuda
+import cl.finanzas.app.domain.AbonoDeuda
 import cl.finanzas.app.domain.Compromiso
 import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.EstadoPresupuesto
@@ -50,6 +53,8 @@ data class FinanzasEstado(
     val pagos: List<PagoHecho> = emptyList(),
     /** Las categorías que creó la persona, incluidas las archivadas. */
     val categoriasPropias: List<Categoria> = emptyList(),
+    val deudas: List<Deuda> = emptyList(),
+    val abonosDeuda: List<AbonoDeuda> = emptyList(),
     val cargando: Boolean = true,
     val errorCarga: String? = null,
     val guardando: Boolean = false,
@@ -61,6 +66,9 @@ data class FinanzasEstado(
     val movimientos by lazy { historial.del(mes) }
     val cuentasActivas by lazy { cuentas.filter { !it.archivada } }
     val nombresCuentas by lazy { cuentas.associate { it.id to it.nombre } }
+
+    /** Cada deuda con lo pagado y lo que falta. */
+    val estadoDeudas by lazy { estadoDeudas(deudas, abonosDeuda) }
 
     /** Las categorías para elegir en un formulario de ese tipo. */
     fun categorias(tipo: Tipo) = Categoria.de(tipo, categoriasPropias)
@@ -82,6 +90,10 @@ interface Acciones {
     fun guardarPresupuesto(presupuesto: Presupuesto, alTerminar: () -> Unit)
     fun borrarPresupuesto(categoria: Categoria, alTerminar: () -> Unit)
     fun guardarCategoria(categoria: Categoria, alTerminar: () -> Unit)
+    fun guardarDeuda(deuda: Deuda, alTerminar: () -> Unit)
+    fun borrarDeuda(id: String, alTerminar: () -> Unit)
+    fun guardarAbonoDeuda(abono: AbonoDeuda, alTerminar: () -> Unit)
+    fun borrarAbonoDeuda(id: String, alTerminar: () -> Unit)
     fun guardarMeta(meta: Meta, alTerminar: () -> Unit)
     fun abonarMeta(id: String, monto: Long, alTerminar: () -> Unit)
     fun borrarMeta(id: String, alTerminar: () -> Unit)
@@ -123,6 +135,8 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                 val compromisos = async { repo.compromisos() }
                 val pagos = async { repo.pagos() }
                 val categorias = async { repo.categorias() }
+                val deudas = async { repo.deudas() }
+                val abonosDeuda = async { repo.abonosDeuda() }
                 // Las categorías propias llegan solo con su id: aquí se completan con nombre, ícono y color.
                 val porClave = categorias.await().associateBy { it.clave }
                 val completar = { c: Categoria -> porClave[c.clave] ?: c }
@@ -136,6 +150,8 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                     compromisos = compromisos.await().map { it.copy(categoria = completar(it.categoria)) },
                     pagos = pagos.await(),
                     categoriasPropias = porClave.values.toList(),
+                    deudas = deudas.await(),
+                    abonosDeuda = abonosDeuda.await(),
                 )
                 _estado.update {
                     it.copy(
@@ -148,6 +164,8 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                         compromisos = nuevo.compromisos,
                         pagos = nuevo.pagos,
                         categoriasPropias = nuevo.categoriasPropias,
+                        deudas = nuevo.deudas,
+                        abonosDeuda = nuevo.abonosDeuda,
                         cargando = false,
                     )
                 }
@@ -207,6 +225,18 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
 
     override fun guardarCategoria(categoria: Categoria, alTerminar: () -> Unit) =
         ejecutar(alTerminar) { repo.guardarCategoria(categoria) }
+
+    override fun guardarDeuda(deuda: Deuda, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.guardarDeuda(deuda) }
+
+    override fun borrarDeuda(id: String, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.borrarDeuda(id) }
+
+    override fun guardarAbonoDeuda(abono: AbonoDeuda, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.guardarAbonoDeuda(abono) }
+
+    override fun borrarAbonoDeuda(id: String, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.borrarAbonoDeuda(id) }
 
     override fun guardarMeta(meta: Meta, alTerminar: () -> Unit) =
         ejecutar(alTerminar) { repo.guardarMeta(meta) }

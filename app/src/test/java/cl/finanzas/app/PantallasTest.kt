@@ -30,6 +30,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import cl.finanzas.app.domain.TipoDeuda
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -151,7 +153,7 @@ class PantallasTest {
         tocar("Plan")
         regla.onNodeWithText("Superado por $12.000").assertIsDisplayed()
         capturar("04-presupuestos")
-        tocar("Metas de ahorro")
+        tocar("Metas")
         capturar("05-metas")
         tocar("Pagos")
         regla.onNodeWithText("Cuota 1 de 6").assertIsDisplayed()
@@ -289,6 +291,37 @@ class PantallasTest {
         regla.onNodeWithText("Restaurar").performScrollTo().performClick()
         regla.waitForIdle()
         assertFalse(repo.categorias.single().archivada)
+    }
+
+    @Test fun `prestar plata y registrar un pago parcial`() {
+        conDatos()
+        mostrar()
+        tocar("Plan")
+        tocar("Deudas")
+        regla.onNodeWithText("Sin deudas ni préstamos").assertIsDisplayed()
+        tocarIcono("Agregar deuda")
+        escribir("¿Quién te debe?", "Camila")
+        escribir("Monto que te deben", "50000")
+        regla.onNodeWithText("El dinero salió de una de mis cuentas").performScrollTo().performClick()
+        capturar("22-nueva-deuda")
+        tocar("Guardar")
+        val deuda = repo.deudas.single()
+        assertEquals(TipoDeuda.ME_DEBEN, deuda.tipo)
+        assertEquals(50_000L, deuda.monto)
+        assertEquals("banco", deuda.cuentaId)
+
+        tocar("Me pagaron")
+        regla.onNode(hasSetTextAction() and hasText("Monto del pago")).performTextReplacement("20000")
+        regla.onNodeWithText("Después de este pago quedarán $30.000", substring = true).assertIsDisplayed()
+        tocar("Registrar pago")
+        assertEquals(20_000L, repo.abonosDeuda.single().monto)
+        assertEquals("banco", repo.abonosDeuda.single().cuentaId)
+        regla.onNodeWithText("de $50.000", substring = true).assertIsDisplayed()
+        regla.onAllNodesWithText("$30.000").onFirst().assertIsDisplayed()
+        capturar("23-deudas")
+
+        tocar("Inicio")
+        regla.onNodeWithText("Te deben").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun `modo oscuro`() {
@@ -435,7 +468,7 @@ class PantallasTest {
         escribir("Límite mensual", "50000")
         tocar("Guardar")
         assertEquals(50_000, repo.presupuestos.single().limite)
-        tocar("Metas de ahorro")
+        tocar("Metas")
         tocarIcono("Agregar meta")
         escribir("Nombre", "Viaje")
         escribir("Monto objetivo", "100000")

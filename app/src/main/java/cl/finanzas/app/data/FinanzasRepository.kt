@@ -1,6 +1,8 @@
 package cl.finanzas.app.data
 
+import cl.finanzas.app.domain.AbonoDeuda
 import cl.finanzas.app.domain.Categoria
+import cl.finanzas.app.domain.Deuda
 import cl.finanzas.app.domain.Compromiso
 import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.Meta
@@ -46,4 +48,12 @@ interface FinanzasRepository {
     /** Las categorías propias, incluidas las archivadas. */
     suspend fun categorias(): List<Categoria>
     suspend fun guardarCategoria(categoria: Categoria)
+
+    suspend fun deudas(): List<Deuda>
+    suspend fun guardarDeuda(deuda: Deuda)
+    /** Borra también sus pagos. */
+    suspend fun borrarDeuda(id: String)
+    suspend fun abonosDeuda(): List<AbonoDeuda>
+    suspend fun guardarAbonoDeuda(abono: AbonoDeuda)
+    suspend fun borrarAbonoDeuda(id: String)
 }

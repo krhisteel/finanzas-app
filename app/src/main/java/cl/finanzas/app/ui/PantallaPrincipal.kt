@@ -95,7 +95,7 @@ fun PantallaPrincipal(
     alAbrirPedido: () -> Unit = {},
 ) {
     var seccion by rememberSaveable { mutableStateOf(Seccion.INICIO) }
-    var verMetas by rememberSaveable { mutableStateOf(false) }
+    var vistaPlan by rememberSaveable { mutableStateOf(VistaPlan.PRESUPUESTOS) }
     var texto by rememberSaveable { mutableStateOf("") }
     var tipo by rememberSaveable { mutableStateOf<Tipo?>(null) }
     var dialogo by rememberSaveable { mutableStateOf<Dialogo?>(null) }
@@ -141,7 +141,7 @@ fun PantallaPrincipal(
     // El gesto se instala una sola vez: así siempre usa el mes actual y no el del momento en que se instaló.
     val cambiarMesActual by rememberUpdatedState(cambiarMes)
     val deslizar = remember { Modifier.deslizarMes { cambiarMesActual(it) } }
-    val conMes = seccion != Seccion.PAGOS && !(seccion == Seccion.PLAN && verMetas)
+    val conMes = seccion != Seccion.PAGOS && !(seccion == Seccion.PLAN && vistaPlan != VistaPlan.PRESUPUESTOS)
 
     val abrir: (Dialogo) -> Unit = {
         acciones.limpiarError()
@@ -150,7 +150,8 @@ fun PantallaPrincipal(
     }
     val (textoAgregar, nuevo) = when {
         seccion == Seccion.INFORMES -> null to null
-        seccion == Seccion.PLAN && verMetas -> "Meta" to Dialogo.EditarMeta(null)
+        seccion == Seccion.PLAN && vistaPlan == VistaPlan.METAS -> "Meta" to Dialogo.EditarMeta(null)
+        seccion == Seccion.PLAN && vistaPlan == VistaPlan.DEUDAS -> "Deuda" to Dialogo.EditarDeuda(null)
         seccion == Seccion.PLAN -> "Presupuesto" to Dialogo.EditarPresupuesto(null)
         seccion == Seccion.PAGOS -> "Pago" to Dialogo.EditarCompromiso(null)
         else -> "Movimiento" to Dialogo.EditarMovimiento(null)
@@ -221,7 +222,7 @@ fun PantallaPrincipal(
             ) { margenes ->
                 Column(Modifier.fillMaxSize().padding(margenes)) {
                     if (estado.cargando && !actualizando) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (seccion == Seccion.PLAN) SelectorPlan(verMetas) { verMetas = it }
+                    if (seccion == Seccion.PLAN) SelectorPlan(vistaPlan) { vistaPlan = it }
                     if (conMes) SelectorMes(estado.mes, cambiarMes)
                     if (seccion == Seccion.MOVIMIENTOS) Buscador(texto, { texto = it }, tipo) { tipo = it }
                     PullToRefreshBox(
@@ -250,10 +251,17 @@ fun PantallaPrincipal(
                                     }
                                 }
                                 when (actual) {
-                                    Seccion.INICIO -> inicio(estado, abrir) { seccion = it }
+                                    Seccion.INICIO -> inicio(estado, abrir, { seccion = it }) {
+                                        seccion = Seccion.PLAN
+                                        vistaPlan = VistaPlan.DEUDAS
+                                    }
                                     Seccion.MOVIMIENTOS -> movimientos(estado, texto, tipo, abrir, borrarConDeshacer)
                                     Seccion.INFORMES -> informes(estado)
-                                    Seccion.PLAN -> if (verMetas) metas(estado, abrir) else presupuestos(estado, abrir)
+                                    Seccion.PLAN -> when (vistaPlan) {
+                                        VistaPlan.PRESUPUESTOS -> presupuestos(estado, abrir)
+                                        VistaPlan.METAS -> metas(estado, abrir)
+                                        VistaPlan.DEUDAS -> deudas(estado, abrir)
+                                    }
                                     Seccion.PAGOS -> pagos(estado, abrir)
                                 }
                             }
@@ -267,15 +275,18 @@ fun PantallaPrincipal(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+enum class VistaPlan(val nombre: String) { PRESUPUESTOS("Presupuestos"), METAS("Metas"), DEUDAS("Deudas") }
+
 @Composable
-private fun SelectorPlan(verMetas: Boolean, alCambiar: (Boolean) -> Unit) {
+private fun SelectorPlan(vista: VistaPlan, alCambiar: (VistaPlan) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        listOf(false to "Presupuestos", true to "Metas de ahorro").forEachIndexed { i, (metas, nombre) ->
+        VistaPlan.entries.forEachIndexed { i, opcion ->
             SegmentedButton(
-                selected = verMetas == metas,
-                onClick = { alCambiar(metas) },
-                shape = SegmentedButtonDefaults.itemShape(i, 2),
-            ) { Text(nombre) }
+                selected = vista == opcion,
+                onClick = { alCambiar(opcion) },
+                shape = SegmentedButtonDefaults.itemShape(i, VistaPlan.entries.size),
+                icon = {}, // con tres opciones no cabe la marca: el color ya muestra cuál está elegida
+            ) { Text(opcion.nombre, maxLines = 1) }
         }
     }
 }

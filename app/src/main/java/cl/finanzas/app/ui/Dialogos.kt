@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import cl.finanzas.app.domain.Categoria
 import cl.finanzas.app.domain.Compromiso
 import cl.finanzas.app.domain.Cuenta
+import cl.finanzas.app.domain.Deuda
 import cl.finanzas.app.domain.Meta
 import cl.finanzas.app.domain.Movimiento
 import cl.finanzas.app.domain.Presupuesto
@@ -63,6 +64,8 @@ sealed interface Dialogo : Serializable {
     data object VerPerfil : Dialogo { private fun readResolve(): Any = VerPerfil }
     data object CambiarClave : Dialogo { private fun readResolve(): Any = CambiarClave }
     data object VerCategorias : Dialogo { private fun readResolve(): Any = VerCategorias }
+    data class EditarDeuda(val actual: Deuda?) : Dialogo
+    data class AbonarDeuda(val deuda: Deuda) : Dialogo
 }
 
 @Composable
@@ -89,6 +92,8 @@ fun MostrarPantalla(
     is Dialogo.EditarCuenta -> FormCuenta(dialogo.actual, estado, acciones) { abrir(Dialogo.VerCuentas) }
     is Dialogo.EditarTransferencia -> FormTransferencia(dialogo.actual, estado, acciones) { abrir(Dialogo.VerCuentas) }
     Dialogo.AsignarSinCuenta -> FormAsignar(estado, acciones) { abrir(Dialogo.VerCuentas) }
+    is Dialogo.EditarDeuda -> FormDeuda(dialogo.actual, estado, acciones, alCerrar)
+    is Dialogo.AbonarDeuda -> FormAbonoDeuda(dialogo.deuda, estado, acciones, alCerrar)
     is Dialogo.Pagar -> Unit
 }
 

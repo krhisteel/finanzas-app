@@ -2,6 +2,9 @@ package cl.finanzas.app.data
 
 import cl.finanzas.app.domain.Categoria
 import cl.finanzas.app.domain.Compromiso
+import cl.finanzas.app.domain.TipoDeuda
+import cl.finanzas.app.domain.Deuda
+import cl.finanzas.app.domain.AbonoDeuda
 import cl.finanzas.app.domain.Cuenta
 import cl.finanzas.app.domain.Meta
 import cl.finanzas.app.domain.Movimiento
@@ -168,6 +171,41 @@ class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : Finanza
         )
     }
 
+    override suspend fun deudas(): List<Deuda> =
+        supabase.from("deudas").select { order("fecha", Order.ASCENDING) }.decodeList<DeudaFila>().map {
+            Deuda(
+                it.id, if (it.tipo == "debo") TipoDeuda.DEBO else TipoDeuda.ME_DEBEN, it.persona, it.monto,
+                LocalDate.parse(it.fecha), it.vence?.let(LocalDate::parse), it.nota, it.cuentaId,
+            )
+        }
+
+    override suspend fun guardarDeuda(deuda: Deuda) {
+        supabase.from("deudas").upsert(
+            with(deuda) {
+                DeudaFila(
+                    id, tipo.name.lowercase(), persona.trim(), monto, fecha.toString(), vence?.toString(), nota.trim(), cuentaId,
+                )
+            }
+        )
+    }
+
+    override suspend fun borrarDeuda(id: String) = borrar("deudas", "id", id)
+
+    override suspend fun abonosDeuda(): List<AbonoDeuda> = todas { desde, hasta ->
+        supabase.from("abonos_deuda").select {
+            order("id", Order.ASCENDING)
+            range(desde, hasta)
+        }.decodeList<AbonoDeudaFila>()
+    }.map { AbonoDeuda(it.id, it.deudaId, it.monto, LocalDate.parse(it.fecha), it.cuentaId) }
+
+    override suspend fun guardarAbonoDeuda(abono: AbonoDeuda) {
+        supabase.from("abonos_deuda").upsert(
+            with(abono) { AbonoDeudaFila(id, deudaId, monto, fecha.toString(), cuentaId) }
+        )
+    }
+
+    override suspend fun borrarAbonoDeuda(id: String) = borrar("abonos_deuda", "id", id)
+
     override suspend fun pagos(): List<PagoHecho> = todas { desde, hasta ->
         supabase.from("movimientos").select(Columns.list("compromiso_id", "periodo")) {
             filter { gte("compromiso_id", UUID_MINIMO) } // descarta los que no pagan un compromiso
@@ -296,6 +334,27 @@ private data class CategoriaFila(
     val icono: String,
     val color: String,
     val archivada: Boolean,
+)
+
+@Serializable
+private data class DeudaFila(
+    val id: String,
+    val tipo: String,
+    val persona: String,
+    val monto: Long,
+    val fecha: String,
+    val vence: String?,
+    val nota: String,
+    @SerialName("cuenta_id") val cuentaId: String?,
+)
+
+@Serializable
+private data class AbonoDeudaFila(
+    val id: String,
+    @SerialName("deuda_id") val deudaId: String,
+    val monto: Long,
+    val fecha: String,
+    @SerialName("cuenta_id") val cuentaId: String?,
 )
 
 @Serializable
