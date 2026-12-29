@@ -27,6 +27,8 @@ import cl.finanzas.app.ui.PantallaBloqueo
 import cl.finanzas.app.ui.Perfil
 import cl.finanzas.app.ui.esOscuro
 import cl.finanzas.app.ui.PantallaAcceso
+import cl.finanzas.app.ui.acciones
+import cl.finanzas.app.ui.cambiandoClave
 import cl.finanzas.app.ui.PantallaCargando
 import cl.finanzas.app.ui.PantallaPrincipal
 import cl.finanzas.app.ui.PantallaSinConfigurar
@@ -77,6 +79,7 @@ private fun Raiz(app: FinanzasApp, bloqueo: BloqueoViewModel) {
     val sesion by acceso.sesion.collectAsStateWithLifecycle()
     val contexto = LocalContext.current
     val guardado = rememberSaveableStateHolder()
+    val estadoAcceso by acceso.estado.collectAsStateWithLifecycle()
 
     when (val actual = sesion) {
         SessionStatus.Initializing -> PantallaCargando()
@@ -85,9 +88,11 @@ private fun Raiz(app: FinanzasApp, bloqueo: BloqueoViewModel) {
 
         is SessionStatus.NotAuthenticated -> {
             LaunchedEffect(Unit) { RecordatorioWorker.cancelar(contexto) }
-            val estado by acceso.estado.collectAsStateWithLifecycle()
-            PantallaAcceso(estado, acceso::entrar, acceso::crearCuenta)
+            PantallaAcceso(estadoAcceso, acceso.acciones())
         }
+
+        // Validar el código de recuperación abre la sesión antes de guardar la contraseña nueva.
+        is SessionStatus.Authenticated if estadoAcceso.cambiandoClave -> PantallaAcceso(estadoAcceso, acceso.acciones())
 
         is SessionStatus.Authenticated -> {
             val usuario = actual.session.user
@@ -111,7 +116,6 @@ private fun Raiz(app: FinanzasApp, bloqueo: BloqueoViewModel) {
                     acceso.salir()
                 }
             } else {
-                val estadoAcceso by acceso.estado.collectAsStateWithLifecycle()
                 // Conserva lo que se estaba escribiendo si la app se bloquea entremedio.
                 guardado.SaveableStateProvider(usuario?.id ?: "sesion") {
                     PantallaPrincipal(

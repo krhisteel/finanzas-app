@@ -11,7 +11,8 @@ import java.io.IOException
 fun mensajeDeError(error: Throwable): String = when (error) {
     is AuthRestException -> when (error.errorCode) {
         AuthErrorCode.InvalidCredentials -> "Correo o contraseña incorrectos."
-        AuthErrorCode.EmailNotConfirmed -> "Primero confirma tu correo con el enlace que te enviamos."
+        AuthErrorCode.EmailNotConfirmed -> "Primero confirma tu correo con el código que te enviamos."
+        AuthErrorCode.OtpExpired -> "El código no es correcto o ya venció. Revísalo o pide uno nuevo."
         AuthErrorCode.UserAlreadyExists, AuthErrorCode.EmailExists -> "Ya existe una cuenta con ese correo."
         AuthErrorCode.WeakPassword -> "La contraseña es muy débil. Usa una más larga."
         AuthErrorCode.SamePassword -> "La contraseña nueva debe ser distinta de la actual."

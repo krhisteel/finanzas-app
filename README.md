@@ -16,7 +16,16 @@ App Android para llevar tus finanzas personales, en Kotlin y Jetpack Compose. Lo
 2. Copia las dos líneas de `local.properties.example` en `local.properties` y complétalas con la URL y la llave publicable del proyecto.
 3. Abre la carpeta en Android Studio y ejecuta la app (Android 8.0 o superior).
 
-Supabase pide confirmar el correo al crear una cuenta. El enlace abre por defecto `localhost`, que no carga en el teléfono, pero la cuenta queda confirmada igual: vuelve a la app y entra.
+### Correos de acceso
+
+Al crear una cuenta o recuperar la contraseña, la app pide un **código de 6 dígitos** que llega por correo y se escribe en la misma app, sin abrir enlaces. Para que el correo traiga ese código, en Supabase ve a **Authentication → Emails → Templates** y pega:
+
+| Plantilla | Asunto | Contenido |
+|---|---|---|
+| Confirm signup | `Tu código para Mis Finanzas: {{ .Token }}` | `supabase/correos/confirmacion.html` |
+| Reset password | `Cambia tu contraseña de Mis Finanzas: {{ .Token }}` | `supabase/correos/recuperacion.html` |
+
+En **Authentication → Sign In / Providers → Email**, el largo del código (*Email OTP Length*) debe ser 6.
 
 ## Seguridad
 

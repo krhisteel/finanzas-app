@@ -22,6 +22,7 @@ import androidx.compose.ui.text.AnnotatedString
 import cl.finanzas.app.data.Preferencias
 import cl.finanzas.app.domain.*
 import cl.finanzas.app.ui.AccesoEstado
+import cl.finanzas.app.ui.AccionesAcceso
 import cl.finanzas.app.ui.Perfil
 import cl.finanzas.app.ui.FinanzasViewModel
 import cl.finanzas.app.ui.PantallaAcceso
@@ -310,7 +311,7 @@ class PantallasTest {
     }
 
     @Test fun `pantalla de acceso`() {
-        regla.setContent { TemaFinanzas { PantallaAcceso(AccesoEstado(), { _, _ -> }, { _, _ -> }) } }
+        regla.setContent { TemaFinanzas { PantallaAcceso(AccesoEstado(), AccionesAcceso()) } }
         regla.onNodeWithText("Entrar").assertIsNotEnabled()
         capturar("00-acceso")
     }
