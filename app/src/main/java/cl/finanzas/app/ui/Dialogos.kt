@@ -62,6 +62,7 @@ sealed interface Dialogo : Serializable {
     }
     data object VerPerfil : Dialogo { private fun readResolve(): Any = VerPerfil }
     data object CambiarClave : Dialogo { private fun readResolve(): Any = CambiarClave }
+    data object VerCategorias : Dialogo { private fun readResolve(): Any = VerCategorias }
 }
 
 @Composable
@@ -79,7 +80,10 @@ fun MostrarPantalla(
     is Dialogo.EditarMeta -> FormMeta(dialogo.actual, estado, acciones, alCerrar)
     is Dialogo.Abonar -> FormAbono(dialogo.meta, dialogo.retiro, estado, acciones, alCerrar)
     is Dialogo.EditarCompromiso -> FormCompromiso(dialogo.actual, estado, acciones, alCerrar)
-    Dialogo.VerPerfil -> PantallaPerfil(perfil, acciones, avisos, { abrir(Dialogo.CambiarClave) }, alCerrar)
+    Dialogo.VerPerfil -> PantallaPerfil(
+        perfil, acciones, avisos, { abrir(Dialogo.CambiarClave) }, alCerrar, alVerCategorias = { abrir(Dialogo.VerCategorias) },
+    )
+    Dialogo.VerCategorias -> PantallaCategorias(estado, acciones, alCerrar = { abrir(Dialogo.VerPerfil) })
     Dialogo.CambiarClave -> PantallaCambiarClave(perfil, alCerrar = { abrir(Dialogo.VerPerfil) })
     Dialogo.VerCuentas -> PantallaCuentas(estado, abrir, alCerrar)
     is Dialogo.EditarCuenta -> FormCuenta(dialogo.actual, estado, acciones) { abrir(Dialogo.VerCuentas) }
@@ -178,7 +182,7 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
             }
         }
         CampoMonto(monto, { monto = it })
-        CampoCategoria(categoria, Categoria.de(tipo)) { categoria = it }
+        CampoCategoria(categoria, tipo, estado, acciones) { categoria = it }
         CampoCuenta(
             "Cuenta", cuentaId, estado.cuentas.filter { !it.archivada || it.id == actual?.cuentaId },
         ) { cuentaId = it.id }
@@ -190,7 +194,7 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
 @Composable
 private fun FormPresupuesto(actual: Presupuesto?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
     val libres = remember {
-        Categoria.de(Tipo.GASTO) - estado.presupuestos.map { it.categoria }.toSet()
+        estado.categorias(Tipo.GASTO) - estado.presupuestos.map { it.categoria }.toSet()
     }
     var categoria by rememberSaveable { mutableStateOf(actual?.categoria ?: libres.firstOrNull()) }
     var limite by rememberSaveable { mutableStateOf(actual?.limite?.toString().orEmpty()) }
@@ -321,7 +325,7 @@ private fun FormCompromiso(actual: Compromiso?, estado: FinanzasEstado, acciones
         }
         CampoTexto(nombre, { nombre = it }, if (ingreso) "Nombre (por ejemplo, Sueldo)" else "Nombre")
         CampoMonto(monto, { monto = it }, if (ingreso) "Monto que recibes cada mes" else "Monto de cada mes")
-        CampoCategoria(categoria, Categoria.de(tipo)) { categoria = it }
+        CampoCategoria(categoria, tipo, estado, acciones) { categoria = it }
         if (ingreso) {
             CampoCuenta(
                 "Cuenta donde llega", cuentaId,

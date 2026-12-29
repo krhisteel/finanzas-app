@@ -48,6 +48,8 @@ data class FinanzasEstado(
     val metas: List<Meta> = emptyList(),
     val compromisos: List<Compromiso> = emptyList(),
     val pagos: List<PagoHecho> = emptyList(),
+    /** Las categorías que creó la persona, incluidas las archivadas. */
+    val categoriasPropias: List<Categoria> = emptyList(),
     val cargando: Boolean = true,
     val errorCarga: String? = null,
     val guardando: Boolean = false,
@@ -59,6 +61,9 @@ data class FinanzasEstado(
     val movimientos by lazy { historial.del(mes) }
     val cuentasActivas by lazy { cuentas.filter { !it.archivada } }
     val nombresCuentas by lazy { cuentas.associate { it.id to it.nombre } }
+
+    /** Las categorías para elegir en un formulario de ese tipo. */
+    fun categorias(tipo: Tipo) = Categoria.de(tipo, categoriasPropias)
 }
 
 /** Lo que las pantallas pueden pedir. [alTerminar] solo se llama si la operación resultó. */
@@ -76,6 +81,7 @@ interface Acciones {
     fun borrarTransferencia(id: String, alTerminar: () -> Unit)
     fun guardarPresupuesto(presupuesto: Presupuesto, alTerminar: () -> Unit)
     fun borrarPresupuesto(categoria: Categoria, alTerminar: () -> Unit)
+    fun guardarCategoria(categoria: Categoria, alTerminar: () -> Unit)
     fun guardarMeta(meta: Meta, alTerminar: () -> Unit)
     fun abonarMeta(id: String, monto: Long, alTerminar: () -> Unit)
     fun borrarMeta(id: String, alTerminar: () -> Unit)
@@ -116,15 +122,20 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                 val metas = async { repo.metas() }
                 val compromisos = async { repo.compromisos() }
                 val pagos = async { repo.pagos() }
+                val categorias = async { repo.categorias() }
+                // Las categorías propias llegan solo con su id: aquí se completan con nombre, ícono y color.
+                val porClave = categorias.await().associateBy { it.clave }
+                val completar = { c: Categoria -> porClave[c.clave] ?: c }
                 val nuevo = FinanzasEstado(
-                    historial = historial.await(),
+                    historial = historial.await().map { it.copy(categoria = completar(it.categoria)) },
                     transferencias = transferencias.await(),
                     cuentas = cuentas.await(),
                     sinCuenta = sinCuenta.await(),
-                    presupuestos = presupuestos.await(),
+                    presupuestos = presupuestos.await().map { it.copy(categoria = completar(it.categoria)) },
                     metas = metas.await(),
-                    compromisos = compromisos.await(),
+                    compromisos = compromisos.await().map { it.copy(categoria = completar(it.categoria)) },
                     pagos = pagos.await(),
+                    categoriasPropias = porClave.values.toList(),
                 )
                 _estado.update {
                     it.copy(
@@ -136,6 +147,7 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                         metas = nuevo.metas,
                         compromisos = nuevo.compromisos,
                         pagos = nuevo.pagos,
+                        categoriasPropias = nuevo.categoriasPropias,
                         cargando = false,
                     )
                 }
@@ -192,6 +204,9 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
 
     override fun borrarPresupuesto(categoria: Categoria, alTerminar: () -> Unit) =
         ejecutar(alTerminar) { repo.borrarPresupuesto(categoria) }
+
+    override fun guardarCategoria(categoria: Categoria, alTerminar: () -> Unit) =
+        ejecutar(alTerminar) { repo.guardarCategoria(categoria) }
 
     override fun guardarMeta(meta: Meta, alTerminar: () -> Unit) =
         ejecutar(alTerminar) { repo.guardarMeta(meta) }

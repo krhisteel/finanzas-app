@@ -255,7 +255,7 @@ private fun FilaMovimiento(movimiento: Movimiento, cuenta: String?, alTocar: () 
         detalle = listOfNotNull(movimiento.categoria.etiqueta.takeIf { conTexto }, cuenta)
             .joinToString(" · ").ifEmpty { null },
         monto = if (ingreso) "+${dinero(movimiento.monto)}" else dinero(-movimiento.monto),
-        icono = movimiento.categoria.icono,
+        categoria = movimiento.categoria,
         colorMonto = if (ingreso) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.clickable(onClick = alTocar).padding(vertical = 8.dp),
     )
@@ -284,7 +284,7 @@ private fun TarjetaPresupuesto(uso: UsoPresupuesto, abrir: (Dialogo) -> Unit) {
             uso.presupuesto.categoria.etiqueta,
             dinero(uso.gastado),
             "Límite ${dinero(uso.presupuesto.limite)}",
-            icono = uso.presupuesto.categoria.icono,
+            categoria = uso.presupuesto.categoria,
         )
         Barra(uso.fraccion, color)
         Text(
@@ -367,7 +367,7 @@ private fun LazyListScope.ingresosFijos(estado: FinanzasEstado, abrir: (Dialogo)
                     if (ingreso.cuotas == null) "Cada mes" else "Mes ${proximo?.numeroCuota ?: ingreso.cuotas} de ${ingreso.cuotas}",
                     cuenta,
                 ).joinToString(" · "),
-                icono = ingreso.categoria.icono,
+                categoria = ingreso.categoria,
                 colorMonto = MaterialTheme.colorScheme.primary,
             )
             Text(
@@ -393,7 +393,7 @@ private fun TarjetaPago(pago: ProximoPago, hoy: LocalDate, abrir: (Dialogo) -> U
             compromiso.nombre,
             dinero(compromiso.monto),
             if (compromiso.cuotas == null) "Pago fijo" else "Cuota ${pago.numeroCuota} de ${compromiso.cuotas}",
-            icono = compromiso.categoria.icono,
+            categoria = compromiso.categoria,
         )
         Text(texto, style = MaterialTheme.typography.bodyMedium, color = color)
         val alPagar = { abrir(Dialogo.Pagar(pago)) }

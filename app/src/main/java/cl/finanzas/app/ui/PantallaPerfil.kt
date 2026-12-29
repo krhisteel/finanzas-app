@@ -1,5 +1,6 @@
 package cl.finanzas.app.ui
 
+import androidx.compose.material.icons.outlined.Category
 import android.app.KeyguardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,6 +66,7 @@ fun PantallaPerfil(
     avisos: SnackbarHostState,
     alCambiarClave: () -> Unit,
     alCerrar: () -> Unit,
+    alVerCategorias: () -> Unit = {},
 ) {
     val contexto = LocalContext.current
     val preferencias = perfil.preferencias
@@ -114,6 +116,10 @@ fun PantallaPerfil(
                     ) { Text(opcion.etiqueta) }
                 }
             }
+        }
+
+        Grupo("Organización") {
+            Opcion(Icons.Outlined.Category, "Categorías", "Crea las tuyas con ícono y color", alVerCategorias)
         }
 
         Grupo("Datos y acceso") {

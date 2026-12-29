@@ -103,7 +103,7 @@ fun LazyListScope.informes(estado: FinanzasEstado) {
                                 cambio < 0 -> " · bajó ${-cambio}%"
                                 else -> " · igual"
                             },
-                            icono = categoria.icono,
+                            categoria = categoria,
                         )
                         Barra(monto.toFloat() / mayor, LocalColores.current.serieGastos)
                     }

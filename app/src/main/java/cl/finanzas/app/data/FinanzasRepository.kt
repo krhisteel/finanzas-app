@@ -42,4 +42,8 @@ interface FinanzasRepository {
     suspend fun guardarCompromiso(compromiso: Compromiso)
     suspend fun borrarCompromiso(id: String)
     suspend fun pagos(): List<PagoHecho>
+
+    /** Las categorías propias, incluidas las archivadas. */
+    suspend fun categorias(): List<Categoria>
+    suspend fun guardarCategoria(categoria: Categoria)
 }

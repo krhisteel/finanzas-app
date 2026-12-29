@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.AnnotatedString
@@ -46,6 +47,7 @@ import cl.finanzas.app.ui.TemaFinanzas
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -248,6 +250,45 @@ class PantallasTest {
         regla.onNodeWithText("Ingresos fijos").performScrollTo().assertIsDisplayed()
         regla.onNodeWithText("Se anota solo el", substring = true).assertExists()
         capturar("17-pagos-con-ingreso")
+    }
+
+    @Test fun `crear una categoria desde el formulario`() {
+        conDatos()
+        mostrar()
+        tocarIcono("Agregar movimiento")
+        escribir("Monto", "15000")
+        tocar("Nueva")
+        escribir("Nombre de la categoría", "Mascotas")
+        regla.onNodeWithContentDescription("Ícono mascota").performScrollTo().performClick()
+        regla.onNodeWithContentDescription("Color verde").performScrollTo().performClick()
+        capturar("18-nueva-categoria")
+        regla.onNodeWithText("Crear").performScrollTo().performClick()
+        regla.waitForIdle()
+        val creada = repo.categorias.single()
+        assertEquals("Mascotas", creada.etiqueta)
+        assertEquals("mascota", creada.icono)
+        assertEquals("verde", creada.color)
+        regla.onNodeWithText("Mascotas").assertIsSelected()
+        tocar("Guardar")
+        assertEquals(creada.clave, repo.movimientos.last().categoria.clave)
+        tocar("Registro")
+        regla.onAllNodesWithText("Mascotas", substring = true).onFirst().assertExists()
+    }
+
+    @Test fun `administrar categorias desde el perfil`() {
+        conDatos()
+        repo.categorias += Categoria("4f9a8b2c-1d3e-4f5a-9b8c-7d6e5f4a3b2c", "Gimnasio", Tipo.GASTO, "deporte", "azul")
+        mostrar()
+        tocarIcono("Perfil y ajustes")
+        tocar("Categorías")
+        regla.onNodeWithText("Gimnasio").assertIsDisplayed()
+        capturar("19-categorias")
+        tocar("Gimnasio")
+        tocar("Eliminar")
+        assertTrue(repo.categorias.single().archivada)
+        regla.onNodeWithText("Restaurar").performScrollTo().performClick()
+        regla.waitForIdle()
+        assertFalse(repo.categorias.single().archivada)
     }
 
     @Test fun `modo oscuro`() {

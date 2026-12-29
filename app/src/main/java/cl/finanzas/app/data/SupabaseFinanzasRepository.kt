@@ -109,13 +109,13 @@ class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : Finanza
 
     override suspend fun guardarPresupuesto(presupuesto: Presupuesto) {
         supabase.from("presupuestos")
-            .upsert(PresupuestoFila(presupuesto.categoria.name, presupuesto.limite)) {
+            .upsert(PresupuestoFila(presupuesto.categoria.clave, presupuesto.limite)) {
                 onConflict = "user_id,categoria"
             }
     }
 
     override suspend fun borrarPresupuesto(categoria: Categoria) =
-        borrar("presupuestos", "categoria", categoria.name)
+        borrar("presupuestos", "categoria", categoria.clave)
 
     override suspend fun metas(): List<Meta> =
         supabase.from("metas").select { order("creado_en", Order.ASCENDING) }
@@ -148,12 +148,25 @@ class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : Finanza
     override suspend fun guardarCompromiso(compromiso: Compromiso) {
         supabase.from("compromisos").upsert(
             with(compromiso) {
-                CompromisoFila(id, nombre, monto, categoria.name, primerPago.toString(), cuotas, tipo.name.lowercase(), cuentaId)
+                CompromisoFila(id, nombre, monto, categoria.clave, primerPago.toString(), cuotas, tipo.name.lowercase(), cuentaId)
             }
         )
     }
 
     override suspend fun borrarCompromiso(id: String) = borrar("compromisos", "id", id)
+
+    override suspend fun categorias(): List<Categoria> =
+        supabase.from("categorias").select { order("creado_en", Order.ASCENDING) }.decodeList<CategoriaFila>().map {
+            Categoria(it.id, it.nombre, if (it.tipo == "ingreso") Tipo.INGRESO else Tipo.GASTO, it.icono, it.color, it.archivada)
+        }
+
+    override suspend fun guardarCategoria(categoria: Categoria) {
+        supabase.from("categorias").upsert(
+            with(categoria) {
+                CategoriaFila(clave, etiqueta.trim(), tipo.name.lowercase(), icono ?: "etiqueta", color ?: "rosa", archivada)
+            }
+        )
+    }
 
     override suspend fun pagos(): List<PagoHecho> = todas { desde, hasta ->
         supabase.from("movimientos").select(Columns.list("compromiso_id", "periodo")) {
@@ -185,9 +198,7 @@ class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : Finanza
 }
 
 /** Una categoría que esta versión no conoce se muestra como "Otros" en vez de hacer fallar la carga. */
-private fun categoria(nombre: String, tipo: Tipo): Categoria =
-    Categoria.entries.find { it.name == nombre }
-        ?: if (tipo == Tipo.GASTO) Categoria.OTROS_GASTOS else Categoria.OTROS_INGRESOS
+private fun categoria(clave: String, tipo: Tipo): Categoria = Categoria.desde(clave, tipo)
 
 // Filas tal como están en la base. Sin valores por defecto, para que los null también se envíen.
 
@@ -204,7 +215,7 @@ private data class MovimientoFila(
     @SerialName("cuenta_id") val cuentaId: String?,
 ) {
     constructor(m: Movimiento) : this(
-        m.id, m.tipo.name.lowercase(), m.monto, m.categoria.name, m.descripcion, m.fecha.toString(),
+        m.id, m.tipo.name.lowercase(), m.monto, m.categoria.clave, m.descripcion, m.fecha.toString(),
         m.compromisoId, m.periodo?.atDay(1)?.toString(), m.cuentaId,
     )
 
@@ -275,6 +286,16 @@ private data class CompromisoFila(
     val cuotas: Int?,
     val tipo: String,
     @SerialName("cuenta_id") val cuentaId: String?,
+)
+
+@Serializable
+private data class CategoriaFila(
+    val id: String,
+    val nombre: String,
+    val tipo: String,
+    val icono: String,
+    val color: String,
+    val archivada: Boolean,
 )
 
 @Serializable

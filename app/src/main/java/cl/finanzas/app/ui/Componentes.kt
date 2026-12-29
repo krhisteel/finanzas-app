@@ -106,13 +106,15 @@ fun FilaMonto(
     colorMonto: Color = MaterialTheme.colorScheme.onSurface,
     icono: ImageVector? = null,
     modifier: Modifier = Modifier,
+    /** Si se indica, el ícono y sus colores salen de la categoría. */
+    categoria: Categoria? = null,
 ) {
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (icono != null) Icono(icono)
+        if (categoria != null) Icono(categoria.imagen, categoria.colores()) else if (icono != null) Icono(icono)
         Column(Modifier.weight(1f)) {
             Text(titulo, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detalle != null) {
@@ -130,14 +132,14 @@ fun FilaMonto(
 }
 
 @Composable
-fun Icono(imagen: ImageVector) {
+fun Icono(imagen: ImageVector, colores: Pair<Color, Color>? = null) {
     Box(
-        Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)),
+        Modifier.size(40.dp).background(colores?.first ?: MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imagen, contentDescription = null, Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            tint = colores?.second ?: MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }
 }
@@ -357,7 +359,7 @@ fun CampoTexto(valor: String, alCambiar: (String) -> Unit, etiqueta: String, max
 
 @Composable
 fun CampoCategoria(valor: Categoria, opciones: List<Categoria>, alCambiar: (Categoria) -> Unit) =
-    CampoOpciones("Categoría", valor, opciones, { it.etiqueta }, { it.icono }, alCambiar)
+    CampoOpciones("Categoría", valor, opciones, { it.etiqueta }, { it.imagen }, alCambiar)
 
 /** No muestra nada si todavía no hay cuentas. */
 @Composable
