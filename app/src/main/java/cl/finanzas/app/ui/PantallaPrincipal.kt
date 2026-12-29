@@ -96,6 +96,8 @@ fun PantallaPrincipal(
 ) {
     var seccion by rememberSaveable { mutableStateOf(Seccion.INICIO) }
     var vistaPlan by rememberSaveable { mutableStateOf(VistaPlan.PRESUPUESTOS) }
+    var verCalendario by rememberSaveable { mutableStateOf(false) }
+    var diaElegido by rememberSaveable { mutableStateOf(diaInicial(estado)) }
     var texto by rememberSaveable { mutableStateOf("") }
     var tipo by rememberSaveable { mutableStateOf<Tipo?>(null) }
     var dialogo by rememberSaveable { mutableStateOf<Dialogo?>(null) }
@@ -224,7 +226,10 @@ fun PantallaPrincipal(
                     if (estado.cargando && !actualizando) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (seccion == Seccion.PLAN) SelectorPlan(vistaPlan) { vistaPlan = it }
                     if (conMes) SelectorMes(estado.mes, cambiarMes)
-                    if (seccion == Seccion.MOVIMIENTOS) Buscador(texto, { texto = it }, tipo) { tipo = it }
+                    if (seccion == Seccion.MOVIMIENTOS) {
+                        SelectorRegistro(verCalendario) { verCalendario = it }
+                        if (!verCalendario) Buscador(texto, { texto = it }, tipo) { tipo = it }
+                    }
                     PullToRefreshBox(
                         isRefreshing = actualizando,
                         onRefresh = { actualizando = true; acciones.recargar() },
@@ -255,7 +260,11 @@ fun PantallaPrincipal(
                                         seccion = Seccion.PLAN
                                         vistaPlan = VistaPlan.DEUDAS
                                     }
-                                    Seccion.MOVIMIENTOS -> movimientos(estado, texto, tipo, abrir, borrarConDeshacer)
+                                    Seccion.MOVIMIENTOS -> if (verCalendario) {
+                                        calendario(estado, diaElegido, { diaElegido = it }, abrir)
+                                    } else {
+                                        movimientos(estado, texto, tipo, abrir, borrarConDeshacer)
+                                    }
                                     Seccion.INFORMES -> informes(estado)
                                     Seccion.PLAN -> when (vistaPlan) {
                                         VistaPlan.PRESUPUESTOS -> presupuestos(estado, abrir)
@@ -275,6 +284,19 @@ fun PantallaPrincipal(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectorRegistro(calendario: Boolean, alCambiar: (Boolean) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        listOf(false to "Lista", true to "Calendario").forEachIndexed { i, (opcion, nombre) ->
+            SegmentedButton(
+                selected = calendario == opcion,
+                onClick = { alCambiar(opcion) },
+                shape = SegmentedButtonDefaults.itemShape(i, 2),
+            ) { Text(nombre) }
+        }
+    }
+}
+
 enum class VistaPlan(val nombre: String) { PRESUPUESTOS("Presupuestos"), METAS("Metas"), DEUDAS("Deudas") }
 
 @Composable

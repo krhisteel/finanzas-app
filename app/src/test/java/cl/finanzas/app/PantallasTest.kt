@@ -30,6 +30,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import java.util.Locale
+import java.time.format.DateTimeFormatter
+import androidx.compose.ui.test.hasContentDescription
 import cl.finanzas.app.domain.TipoDeuda
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onFirst
@@ -322,6 +325,27 @@ class PantallasTest {
 
         tocar("Inicio")
         regla.onNodeWithText("Te deben").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun `calendario del mes con el detalle del dia`() {
+        conDatos()
+        mostrar()
+        tocar("Registro")
+        tocar("Calendario")
+        regla.onNodeWithText("Por venir").assertIsDisplayed() // leyenda
+        regla.onNodeWithText("Hoy").assertIsDisplayed()
+        capturar("24-calendario")
+        regla.onNodeWithText("Concierto").performScrollTo().assertIsDisplayed()
+        val primero = YearMonth.from(hoy).atDay(1)
+        regla.onNode(hasContentDescription(primero.format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale.forLanguageTag("es-CL"))), substring = true))
+            .performScrollTo().performClick()
+        regla.waitForIdle()
+        regla.onNodeWithText("Martes 1 de diciembre").assertExists()
+        regla.onNodeWithText("Agregar movimiento este día").performScrollTo().performClick()
+        regla.waitForIdle()
+        escribir("Monto", "4500")
+        tocar("Guardar")
+        assertEquals(primero, repo.movimientos.last().fecha)
     }
 
     @Test fun `modo oscuro`() {

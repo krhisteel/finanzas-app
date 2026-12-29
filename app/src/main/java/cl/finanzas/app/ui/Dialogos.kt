@@ -42,6 +42,7 @@ import cl.finanzas.app.domain.cuentaSugerida
 import cl.finanzas.app.domain.pesos
 import java.io.Serializable
 import java.time.YearMonth
+import java.time.LocalDate
 import java.util.UUID
 
 /** Con null se crea algo nuevo; con un valor, se edita. */
@@ -49,7 +50,8 @@ sealed interface Dialogo : Serializable {
     /** Falso si se muestra como un aviso sobre la pantalla actual. */
     val pantallaCompleta: Boolean get() = true
 
-    data class EditarMovimiento(val actual: Movimiento?) : Dialogo
+    /** [fecha]: la fecha con que se abre un movimiento nuevo, por ejemplo desde el calendario. */
+    data class EditarMovimiento(val actual: Movimiento?, val fecha: LocalDate? = null) : Dialogo
     data class EditarPresupuesto(val actual: Presupuesto?) : Dialogo
     data class EditarMeta(val actual: Meta?) : Dialogo
     data class Abonar(val meta: Meta, val retiro: Boolean) : Dialogo
@@ -78,7 +80,7 @@ fun MostrarPantalla(
     abrir: (Dialogo) -> Unit,
     alCerrar: () -> Unit,
 ) = when (dialogo) {
-    is Dialogo.EditarMovimiento -> FormMovimiento(dialogo.actual, estado, acciones, alCerrar)
+    is Dialogo.EditarMovimiento -> FormMovimiento(dialogo.actual, estado, acciones, alCerrar, dialogo.fecha)
     is Dialogo.EditarPresupuesto -> FormPresupuesto(dialogo.actual, estado, acciones, alCerrar)
     is Dialogo.EditarMeta -> FormMeta(dialogo.actual, estado, acciones, alCerrar)
     is Dialogo.Abonar -> FormAbono(dialogo.meta, dialogo.retiro, estado, acciones, alCerrar)
@@ -123,7 +125,9 @@ internal fun idEstable(actual: String?) = rememberSaveable { actual ?: UUID.rand
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
+private fun FormMovimiento(
+    actual: Movimiento?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit, fechaInicial: LocalDate? = null,
+) {
     val id = idEstable(actual?.id)
     var tipo by rememberSaveable { mutableStateOf(actual?.tipo ?: Tipo.GASTO) }
     var monto by rememberSaveable { mutableStateOf(actual?.monto?.toString().orEmpty()) }
@@ -135,7 +139,7 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
     // Al mirar otro mes, lo normal es querer agregar en ese mes.
     var fecha by rememberSaveable {
         mutableStateOf(
-            actual?.fecha ?: if (estado.mes == YearMonth.from(estado.hoy)) estado.hoy else estado.mes.atDay(1)
+            actual?.fecha ?: fechaInicial ?: if (estado.mes == YearMonth.from(estado.hoy)) estado.hoy else estado.mes.atDay(1)
         )
     }
     Formulario(

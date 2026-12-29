@@ -250,7 +250,7 @@ private fun DeslizarParaBorrar(alBorrar: () -> Unit, contenido: @Composable () -
 }
 
 @Composable
-private fun FilaMovimiento(movimiento: Movimiento, cuenta: String?, alTocar: () -> Unit) {
+internal fun FilaMovimiento(movimiento: Movimiento, cuenta: String?, alTocar: () -> Unit) {
     val ingreso = movimiento.tipo == Tipo.INGRESO
     val conTexto = movimiento.descripcion.isNotBlank()
     FilaMonto(
