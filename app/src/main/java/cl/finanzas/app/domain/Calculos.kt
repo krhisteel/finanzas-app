@@ -89,4 +89,39 @@ fun proximoPago(compromiso: Compromiso, pagos: Collection<PagoHecho>): ProximoPa
 }
 
 fun proximosPagos(compromisos: List<Compromiso>, pagos: Collection<PagoHecho>): List<ProximoPago> =
-    compromisos.mapNotNull { proximoPago(it, pagos) }.sortedBy { it.vence }
+    compromisos.filter { it.tipo == Tipo.GASTO }.mapNotNull { proximoPago(it, pagos) }.sortedBy { it.vence }
+
+/** La próxima vez que llega cada ingreso fijo que aún no termina. */
+fun proximosIngresos(compromisos: List<Compromiso>, pagos: Collection<PagoHecho>): List<ProximoPago> =
+    compromisos.filter { it.tipo == Tipo.INGRESO }.mapNotNull { proximoPago(it, pagos) }.sortedBy { it.vence }
+
+/** Los meses de ingresos fijos cuya fecha ya llegó y todavía no están anotados. */
+fun ingresosPorAnotar(compromisos: List<Compromiso>, pagos: Collection<PagoHecho>, hoy: LocalDate): List<ProximoPago> =
+    compromisos.filter { it.tipo == Tipo.INGRESO }.flatMap { ingreso ->
+        val anotados = pagos.filter { it.compromisoId == ingreso.id }.map { it.periodo }.toSet()
+        val inicio = YearMonth.from(ingreso.primerPago)
+        generateSequence(0) { it + 1 }
+            .takeWhile { ingreso.cuotas == null || it < ingreso.cuotas }
+            .map { indice ->
+                val periodo = inicio.plusMonths(indice.toLong())
+                ProximoPago(ingreso, periodo, periodo.atDay(minOf(ingreso.primerPago.dayOfMonth, periodo.lengthOfMonth())), indice + 1)
+            }
+            .takeWhile { !it.vence.isAfter(hoy) }
+            .filter { it.periodo !in anotados }
+            .toList()
+    }.sortedBy { it.vence }
+
+/** El movimiento de un ingreso fijo. Su id sale del ingreso y el mes, así anotarlo dos veces no lo duplica. */
+fun movimientoDeIngreso(pendiente: ProximoPago): Movimiento = with(pendiente.compromiso) {
+    Movimiento(
+        id = java.util.UUID.nameUUIDFromBytes("$id/${pendiente.periodo}".toByteArray()).toString(),
+        tipo = Tipo.INGRESO,
+        monto = monto,
+        categoria = categoria,
+        descripcion = nombre,
+        fecha = pendiente.vence,
+        compromisoId = id,
+        periodo = pendiente.periodo,
+        cuentaId = cuentaId,
+    )
+}

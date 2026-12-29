@@ -53,7 +53,10 @@ data class Meta(
     val fechaLimite: LocalDate?,
 ) : Serializable
 
-/** Pago mensual: con [cuotas] es una compra en cuotas; con null, un pago fijo sin término. */
+/**
+ * Algo que se repite cada mes. Un gasto es un pago fijo (con [cuotas], una compra en cuotas).
+ * Un ingreso (el sueldo, una beca) se anota solo en [cuentaId] cuando llega su fecha; [cuotas] son los meses que dura.
+ */
 data class Compromiso(
     val id: String,
     val nombre: String,
@@ -61,6 +64,8 @@ data class Compromiso(
     val categoria: Categoria,
     val primerPago: LocalDate,
     val cuotas: Int?,
+    val tipo: Tipo = Tipo.GASTO,
+    val cuentaId: String? = null,
 ) : Serializable
 
 /** Mes ya pagado de un compromiso. */

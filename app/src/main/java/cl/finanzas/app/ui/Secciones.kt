@@ -59,6 +59,7 @@ import cl.finanzas.app.domain.mesAnteriorComparable
 import cl.finanzas.app.domain.variacion
 import cl.finanzas.app.domain.abreviado
 import cl.finanzas.app.domain.proximosPagos
+import cl.finanzas.app.domain.proximosIngresos
 import cl.finanzas.app.domain.resumir
 import cl.finanzas.app.domain.usoPresupuestos
 import java.time.LocalDate
@@ -326,19 +327,54 @@ fun LazyListScope.metas(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
 
 fun LazyListScope.pagos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
     if (estado.compromisos.isEmpty() && !estado.cargando && estado.errorCarga == null) {
-        item { Vacio(Icons.Outlined.EventRepeat, "Sin pagos programados", "Agrega tu arriendo, suscripciones o compras en cuotas y te recordamos antes de que venzan.") }
+        item {
+            Vacio(
+                Icons.Outlined.EventRepeat, "Sin pagos ni ingresos fijos",
+                "Agrega tu arriendo, suscripciones o compras en cuotas y te avisamos antes de que venzan. " +
+                    "También tu sueldo: se anota solo cada mes.",
+            )
+        }
     }
     val pendientes = proximosPagos(estado.compromisos, estado.pagos)
     items(pendientes, key = { it.compromiso.id }) { TarjetaPago(it, estado.hoy, abrir) }
 
     val conPendientes = pendientes.map { it.compromiso.id }.toSet()
-    val terminados = estado.compromisos.filter { it.id !in conPendientes }
+    val terminados = estado.compromisos.filter { it.tipo == Tipo.GASTO && it.id !in conPendientes }
     if (terminados.isNotEmpty()) {
         item { Subtitulo("Terminados de pagar") }
         items(terminados, key = { it.id }) {
             Tarjeta(alTocar = { abrir(Dialogo.EditarCompromiso(it)) }) {
                 FilaMonto(it.nombre, dinero(it.monto), "${it.cuotas} de ${it.cuotas} cuotas")
             }
+        }
+    }
+    ingresosFijos(estado, abrir)
+}
+
+private fun LazyListScope.ingresosFijos(estado: FinanzasEstado, abrir: (Dialogo) -> Unit) {
+    val ingresos = estado.compromisos.filter { it.tipo == Tipo.INGRESO }
+    if (ingresos.isEmpty()) return
+    val proximos = proximosIngresos(estado.compromisos, estado.pagos).associateBy { it.compromiso.id }
+    item { Subtitulo("Ingresos fijos") }
+    items(ingresos.sortedBy { proximos[it.id]?.vence ?: java.time.LocalDate.MAX }, key = { "ingreso-${it.id}" }) { ingreso ->
+        val proximo = proximos[ingreso.id]
+        val cuenta = estado.nombresCuentas[ingreso.cuentaId]
+        Tarjeta(alTocar = { abrir(Dialogo.EditarCompromiso(ingreso)) }) {
+            FilaMonto(
+                ingreso.nombre,
+                "+${dinero(ingreso.monto)}",
+                listOfNotNull(
+                    if (ingreso.cuotas == null) "Cada mes" else "Mes ${proximo?.numeroCuota ?: ingreso.cuotas} de ${ingreso.cuotas}",
+                    cuenta,
+                ).joinToString(" · "),
+                icono = ingreso.categoria.icono,
+                colorMonto = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                proximo?.let { "Se anota solo el ${it.vence.corta()}" } ?: "Terminado",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

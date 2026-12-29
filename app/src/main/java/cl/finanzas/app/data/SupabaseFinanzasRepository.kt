@@ -138,16 +138,17 @@ class SupabaseFinanzasRepository(private val supabase: SupabaseClient) : Finanza
 
     override suspend fun compromisos(): List<Compromiso> =
         supabase.from("compromisos").select().decodeList<CompromisoFila>().map {
+            val tipo = if (it.tipo == "ingreso") Tipo.INGRESO else Tipo.GASTO
             Compromiso(
-                it.id, it.nombre, it.monto, categoria(it.categoria, Tipo.GASTO),
-                LocalDate.parse(it.primerPago), it.cuotas,
+                it.id, it.nombre, it.monto, categoria(it.categoria, tipo),
+                LocalDate.parse(it.primerPago), it.cuotas, tipo, it.cuentaId,
             )
         }
 
     override suspend fun guardarCompromiso(compromiso: Compromiso) {
         supabase.from("compromisos").upsert(
             with(compromiso) {
-                CompromisoFila(id, nombre, monto, categoria.name, primerPago.toString(), cuotas)
+                CompromisoFila(id, nombre, monto, categoria.name, primerPago.toString(), cuotas, tipo.name.lowercase(), cuentaId)
             }
         )
     }
@@ -272,6 +273,8 @@ private data class CompromisoFila(
     val categoria: String,
     @SerialName("primer_pago") val primerPago: String,
     val cuotas: Int?,
+    val tipo: String,
+    @SerialName("cuenta_id") val cuentaId: String?,
 )
 
 @Serializable

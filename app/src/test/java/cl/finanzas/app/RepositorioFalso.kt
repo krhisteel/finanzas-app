@@ -12,12 +12,14 @@ class RepositorioFalso : FinanzasRepository {
     val cuentas = mutableListOf<Cuenta>()
     val transferencias = mutableListOf<Transferencia>()
     var falla: Exception? = null
+    var fallarAlGuardar = false
 
     private fun <T> responder(valor: () -> T): T = falla?.let { throw it } ?: valor()
 
     override suspend fun movimientos(desde: LocalDate, hasta: LocalDate) =
         responder { movimientos.filter { it.fecha in desde..hasta } }
     override suspend fun guardarMovimiento(movimiento: Movimiento) = responder {
+        if (fallarAlGuardar) throw java.io.IOException("sin conexión")
         movimientos.removeAll { it.id == movimiento.id }
         movimientos += movimiento
     }
@@ -57,7 +59,10 @@ class RepositorioFalso : FinanzasRepository {
     override suspend fun abonarMeta(id: String, monto: Long) = responder { }
     override suspend fun borrarMeta(id: String) = responder { metas.removeAll { it.id == id }; Unit }
     override suspend fun compromisos() = responder { compromisos.toList() }
-    override suspend fun guardarCompromiso(compromiso: Compromiso) = responder { compromisos += compromiso }
+    override suspend fun guardarCompromiso(compromiso: Compromiso) = responder {
+        compromisos.removeAll { it.id == compromiso.id }
+        compromisos += compromiso
+    }
     override suspend fun borrarCompromiso(id: String) = responder { compromisos.removeAll { it.id == id }; Unit }
     override suspend fun pagos() = responder {
         movimientos.filter { it.compromisoId != null }.map { PagoHecho(it.compromisoId!!, it.periodo!!) }

@@ -1,5 +1,7 @@
 package cl.finanzas.app.ui
 
+import cl.finanzas.app.domain.movimientoDeIngreso
+import cl.finanzas.app.domain.ingresosPorAnotar
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.finanzas.app.data.FinanzasRepository
@@ -138,11 +140,27 @@ class FinanzasViewModel(private val repo: FinanzasRepository) : ViewModel(), Acc
                     )
                 }
             }
+            // Los ingresos fijos cuya fecha llegó se anotan solos; después se recarga para verlos.
+            val pendientes = ingresosPorAnotar(_estado.value.compromisos, _estado.value.pagos, _estado.value.hoy)
+            if (pendientes.isNotEmpty() && anotarIngresos(pendientes)) cargar()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _estado.update { it.copy(cargando = false, errorCarga = mensajeDeError(e)) }
         }
+    }
+
+    /** Devuelve si se pudo anotar. Si falla (sin conexión), se reintenta en la próxima carga. */
+    private suspend fun anotarIngresos(pendientes: List<ProximoPago>): Boolean = try {
+        pendientes.forEach { repo.guardarMovimiento(movimientoDeIngreso(it)) }
+        val mensaje = pendientes.singleOrNull()?.let { "Se anotó solo tu ingreso: ${it.compromiso.nombre}, ${pesos(it.compromiso.monto)}" }
+            ?: "Se anotaron solos ${pendientes.size} ingresos fijos"
+        _estado.update { it.copy(mensaje = mensaje) }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 
     override fun limpiarError() = _estado.update { it.copy(errorOperacion = null) }

@@ -229,6 +229,27 @@ class PantallasTest {
         regla.onNodeWithText("No pudimos leer la boleta", substring = true).assertIsDisplayed()
     }
 
+    @Test fun `crear un ingreso fijo`() {
+        conDatos()
+        mostrar()
+        tocar("Pagos")
+        tocarIcono("Agregar pago")
+        tocar("Ingreso")
+        regla.onNodeWithText("Nuevo ingreso fijo").assertIsDisplayed()
+        escribir("Nombre (por ejemplo, Sueldo)", "Sueldo")
+        escribir("Monto que recibes cada mes", "850000")
+        capturar("16-ingreso-fijo")
+        tocar("Guardar")
+        val guardado = repo.compromisos.last()
+        assertEquals(Tipo.INGRESO, guardado.tipo)
+        assertEquals(Categoria.SUELDO, guardado.categoria)
+        assertEquals("banco", guardado.cuentaId)
+        assertEquals(hoy.plusMonths(1), guardado.primerPago)
+        regla.onNodeWithText("Ingresos fijos").performScrollTo().assertIsDisplayed()
+        regla.onNodeWithText("Se anota solo el", substring = true).assertExists()
+        capturar("17-pagos-con-ingreso")
+    }
+
     @Test fun `modo oscuro`() {
         conDatos()
         mostrar(oscuro = true)

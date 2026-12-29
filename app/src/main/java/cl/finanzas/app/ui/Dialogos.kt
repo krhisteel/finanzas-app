@@ -35,6 +35,7 @@ import cl.finanzas.app.domain.Movimiento
 import cl.finanzas.app.domain.Presupuesto
 import cl.finanzas.app.domain.ProximoPago
 import cl.finanzas.app.domain.Tipo
+import cl.finanzas.app.domain.TipoCuenta
 import cl.finanzas.app.domain.Transferencia
 import cl.finanzas.app.domain.cuentaSugerida
 import cl.finanzas.app.domain.pesos
@@ -143,11 +144,14 @@ private fun FormMovimiento(actual: Movimiento?, estado: FinanzasEstado, acciones
         },
         alCerrar = alCerrar,
         alBorrar = actual?.let { { acciones.borrarMovimiento(it.id, alCerrar) } },
-        avisoBorrar = if (actual?.compromisoId != null) {
-            "Este gasto es un pago programado: si lo eliminas, ese mes volverá a quedar pendiente."
-        } else "Esta acción no se puede deshacer.",
+        avisoBorrar = when {
+            actual?.compromisoId == null -> "Esta acción no se puede deshacer."
+            actual.tipo == Tipo.INGRESO ->
+                "Es un ingreso fijo y se volverá a anotar solo. Para que no se anote más, elimina el ingreso fijo en Pagos."
+            else -> "Este gasto es un pago programado: si lo eliminas, ese mes volverá a quedar pendiente."
+        },
     ) {
-        // El pago de un compromiso siempre es un gasto.
+        // Lo enlazado a un pago o ingreso fijo conserva su tipo.
         if (actual?.compromisoId == null) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf(Tipo.GASTO to "Gasto", Tipo.INGRESO to "Ingreso").forEachIndexed { i, (opcion, texto) ->
@@ -263,15 +267,21 @@ private fun FormAbono(
 @Composable
 private fun FormCompromiso(actual: Compromiso?, estado: FinanzasEstado, acciones: Acciones, alCerrar: () -> Unit) {
     val id = idEstable(actual?.id)
+    var tipo by rememberSaveable { mutableStateOf(actual?.tipo ?: Tipo.GASTO) }
+    val ingreso = tipo == Tipo.INGRESO
     var nombre by rememberSaveable { mutableStateOf(actual?.nombre.orEmpty()) }
     var monto by rememberSaveable { mutableStateOf(actual?.monto?.toString().orEmpty()) }
     var categoria by rememberSaveable { mutableStateOf(actual?.categoria ?: Categoria.VIVIENDA) }
     var primerPago by rememberSaveable { mutableStateOf(actual?.primerPago ?: estado.hoy) }
+    var cuentaId by rememberSaveable {
+        mutableStateOf(actual?.cuentaId ?: estado.cuentasActivas.firstOrNull { it.tipo != TipoCuenta.CREDITO }?.id)
+    }
     var enCuotas by rememberSaveable { mutableStateOf(actual?.cuotas != null) }
     var cuotas by rememberSaveable { mutableStateOf(actual?.cuotas?.toString().orEmpty()) }
     val numeroCuotas = cuotas.toIntOrNull()
+    val nombreTipo = if (ingreso) "ingreso fijo" else "pago mensual"
     Formulario(
-        titulo = if (actual == null) "Nuevo pago mensual" else "Editar pago mensual",
+        titulo = if (actual == null) "Nuevo $nombreTipo" else "Editar $nombreTipo",
         estado = estado,
         valido = nombre.isNotBlank() && monto.isNotEmpty() && (!enCuotas || numeroCuotas in 1..MAX_CUOTAS),
         alGuardar = {
@@ -279,27 +289,69 @@ private fun FormCompromiso(actual: Compromiso?, estado: FinanzasEstado, acciones
                 Compromiso(
                     id, nombre.trim(), monto.toLong(), categoria, primerPago,
                     if (enCuotas) numeroCuotas else null,
+                    tipo, if (ingreso) cuentaId else null,
                 ),
                 alCerrar,
             )
         },
         alCerrar = alCerrar,
         alBorrar = actual?.let { { acciones.borrarCompromiso(it.id, alCerrar) } },
-        avisoBorrar = "Dejarás de recibir recordatorios. Los pagos ya hechos siguen en tu registro.",
+        avisoBorrar = if (ingreso) {
+            "Dejará de anotarse solo. Los meses ya anotados siguen en tu registro."
+        } else "Dejarás de recibir recordatorios. Los pagos ya hechos siguen en tu registro.",
     ) {
-        CampoTexto(nombre, { nombre = it }, "Nombre")
-        CampoMonto(monto, { monto = it }, "Monto de cada mes")
-        CampoCategoria(categoria, Categoria.de(Tipo.GASTO)) { categoria = it }
-        CampoFecha(primerPago, { primerPago = it }, "Primer vencimiento por pagar")
+        if (actual == null) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(Tipo.GASTO to "Pago", Tipo.INGRESO to "Ingreso").forEachIndexed { i, (opcion, texto) ->
+                    SegmentedButton(
+                        selected = tipo == opcion,
+                        onClick = {
+                            if (tipo != opcion) {
+                                tipo = opcion
+                                categoria = if (opcion == Tipo.INGRESO) Categoria.SUELDO else Categoria.VIVIENDA
+                                // Lo normal es que el ingreso de este mes ya esté anotado: se parte por el próximo.
+                                primerPago = if (opcion == Tipo.INGRESO) estado.hoy.plusMonths(1) else estado.hoy
+                                enCuotas = false
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    ) { Text(texto) }
+                }
+            }
+        }
+        CampoTexto(nombre, { nombre = it }, if (ingreso) "Nombre (por ejemplo, Sueldo)" else "Nombre")
+        CampoMonto(monto, { monto = it }, if (ingreso) "Monto que recibes cada mes" else "Monto de cada mes")
+        CampoCategoria(categoria, Categoria.de(tipo)) { categoria = it }
+        if (ingreso) {
+            CampoCuenta(
+                "Cuenta donde llega", cuentaId,
+                estado.cuentasActivas.filter { it.tipo != TipoCuenta.CREDITO || it.id == cuentaId },
+            ) { cuentaId = it.id }
+        }
+        CampoFecha(primerPago, { primerPago = it }, if (ingreso) "Próxima fecha en que lo recibes" else "Primer vencimiento por pagar")
+        if (ingreso) {
+            Text(
+                if (!primerPago.isAfter(estado.hoy)) {
+                    "Como esa fecha ya llegó, se anotará apenas guardes. Si ya lo anotaste este mes, elige la fecha del próximo."
+                } else {
+                    "Cada mes, ese mismo día, se anota solo en tu registro y te avisamos."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Es una compra en cuotas", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (ingreso) "Dura un número de meses" else "Es una compra en cuotas",
+                Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            )
             Switch(checked = enCuotas, onCheckedChange = { enCuotas = it })
         }
         if (enCuotas) {
             OutlinedTextField(
                 value = cuotas,
                 onValueChange = { texto -> cuotas = texto.filter { it in '0'..'9' }.take(3) },
-                label = { Text("Cuotas por pagar") },
+                label = { Text(if (ingreso) "Meses que lo recibes" else "Cuotas por pagar") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
