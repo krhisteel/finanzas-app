@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
-private val ESPANOL: Locale = Locale.forLanguageTag("es-CL")
+val ESPANOL: Locale = Locale.forLanguageTag("es-CL")
 private val FECHA = DateTimeFormatter.ofPattern("d MMM yyyy", ESPANOL)
 private val MES = DateTimeFormatter.ofPattern("LLLL yyyy", ESPANOL)
 

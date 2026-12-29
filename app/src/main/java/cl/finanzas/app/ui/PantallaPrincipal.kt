@@ -87,13 +87,26 @@ enum class Seccion(val etiqueta: String, val icono: ImageVector) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PantallaPrincipal(estado: FinanzasEstado, acciones: Acciones, perfil: Perfil) {
+fun PantallaPrincipal(
+    estado: FinanzasEstado,
+    acciones: Acciones,
+    perfil: Perfil,
+    nuevoGasto: Boolean = false,
+    alAbrirPedido: () -> Unit = {},
+) {
     var seccion by rememberSaveable { mutableStateOf(Seccion.INICIO) }
     var verMetas by rememberSaveable { mutableStateOf(false) }
     var texto by rememberSaveable { mutableStateOf("") }
     var tipo by rememberSaveable { mutableStateOf<Tipo?>(null) }
     var dialogo by rememberSaveable { mutableStateOf<Dialogo?>(null) }
     val avisos = remember { SnackbarHostState() }
+    // Desde el botón "+ Gasto" del widget: abre el formulario de un movimiento nuevo.
+    LaunchedEffect(nuevoGasto) {
+        if (nuevoGasto) {
+            dialogo = Dialogo.EditarMovimiento(null)
+            alAbrirPedido()
+        }
+    }
     val alcance = rememberCoroutineScope()
     val vibrar = LocalHapticFeedback.current
     var actualizando by remember { mutableStateOf(false) }

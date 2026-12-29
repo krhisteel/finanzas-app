@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -52,12 +53,12 @@ class PantallasTest {
     private val hoy = LocalDate.now()
     private val repo = RepositorioFalso()
 
-    private fun mostrar(oscuro: Boolean = false) {
+    private fun mostrar(oscuro: Boolean = false, nuevoGasto: Boolean = false) {
         val vm = FinanzasViewModel(repo).apply { recargar() }
         val perfil = Perfil("yo@correo.cl", Preferencias(regla.activity))
         regla.setContent {
             val estado by vm.estado.collectAsState()
-            TemaFinanzas(oscuro) { PantallaPrincipal(estado, vm, perfil) }
+            TemaFinanzas(oscuro) { PantallaPrincipal(estado, vm, perfil, nuevoGasto) }
         }
         regla.waitForIdle()
     }
@@ -164,6 +165,13 @@ class PantallasTest {
         regla.onNodeWithText(siguiente).assertIsDisplayed()
         regla.onNodeWithText("Mis cuentas").performTouchInput { swipeRight() }
         regla.onNodeWithText(YearMonth.from(hoy).titulo()).assertIsDisplayed()
+    }
+
+    @Test fun `el botón del widget abre un gasto nuevo`() {
+        conDatos()
+        mostrar(nuevoGasto = true)
+        regla.onNodeWithText("Nuevo movimiento").assertIsDisplayed()
+        regla.onNodeWithText("Gasto").assertIsSelected()
     }
 
     @Test fun `modo oscuro`() {

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Mis Finanzas</string>
+    <string name="widget_descripcion">Saldo del mes y botón para anotar un gasto</string>
 </resources>
